@@ -26,11 +26,20 @@
  * time — `/etc/vector/tables/geo.csv` as `etc/vector/tables/geo.csv`,
  * `vector/tables/geo.csv`, `tables/geo.csv` — and never down to the bare file
  * name, which would match any `geo.csv` in the repository.
+ *
+ * A path under `${VECTOR_CONFIG_DIR}` is tried under each of `configDirs`,
+ * the `--config-dir` directories the workspace is set up with, and then under
+ * the config's own directory. See `CONFIG_DIR`.
  */
-export function candidates(written: string, config: string): string[] {
+export function candidates(written: string, config: string, configDirs: readonly string[] = []): string[] {
   const path = written.trim().replaceAll('\\', '/');
   if (path === '') {
     return [];
+  }
+
+  const inConfigDir = CONFIG_DIR.exec(path);
+  if (inConfigDir) {
+    return inConfigDirectory(path.slice(inConfigDir[0].length), config, configDirs);
   }
 
   const absolute = path.startsWith('/') || /^[A-Za-z]:\//.test(path);
@@ -67,6 +76,40 @@ export function candidates(written: string, config: string): string[] {
           found.push(candidate);
         }
       }
+    }
+  }
+  return found;
+}
+
+/**
+ * `${VECTOR_CONFIG_DIR}` or `$VECTOR_CONFIG_DIR` at the start of a path, as
+ * Vector's interpolation matches a name (`src/config/vars.rs`), followed by a
+ * separator or nothing.
+ *
+ * The extension never looks a variable's value up — it lives on Vector's
+ * machine — so the reader keeps the written form, and this is where that one
+ * variable is given a meaning anyway: Vector reads it as the `--config-dir`
+ * argument (`env = "VECTOR_CONFIG_DIR"`, `src/cli.rs`), and a config written to
+ * be started that way uses it to name files beside itself.
+ */
+const CONFIG_DIR = /^\$(?:\{VECTOR_CONFIG_DIR\}|VECTOR_CONFIG_DIR(?![\w.]))(?=\/|$)/;
+
+/**
+ * Where a path under the config directory is: under each `--config-dir` the
+ * workspace is set up with, and under the directory of the config naming it,
+ * which is the config directory whenever the workspace was guessed.
+ */
+function inConfigDirectory(rest: string, config: string, configDirs: readonly string[]): string[] {
+  const tail = rest.split('/').filter((segment) => segment !== '');
+  const directories = [
+    ...configDirs.map((dir) => dir.replaceAll('\\', '/').split('/').filter((s) => s !== '' && s !== '.')),
+    config.split('/').slice(0, -1),
+  ];
+  const found: string[] = [];
+  for (const directory of directories) {
+    const joined = clean([...directory, ...tail]);
+    if (joined !== undefined && joined.length > 0 && !found.includes(joined.join('/'))) {
+      found.push(joined.join('/'));
     }
   }
   return found;

@@ -15,6 +15,7 @@ use vrl::compiler::{TargetValue, TimeZone};
 use vrl::value::{Secrets, Value};
 
 use crate::sample::{event_from_json, external_env};
+use crate::program::Spans;
 use crate::{convert, functions, vector, Diagnostic, LineIndex, VRL_VERSION};
 
 /// What happened when the program ran.
@@ -78,8 +79,21 @@ fn timezone() -> TimeZone {
 /// Vector's "table not loaded" error.
 #[must_use]
 pub fn run(source: &str, event_json: &str, enrichment_tables: &[String]) -> Run {
-    let index = LineIndex::new(source);
+    run_spans(
+        source,
+        &Spans::One(LineIndex::new(source)),
+        event_json,
+        enrichment_tables,
+    )
+}
 
+/// [`run`], for a source whose spans `spans` maps back to what was written.
+pub(crate) fn run_spans(
+    source: &str,
+    spans: &Spans<'_>,
+    event_json: &str,
+    enrichment_tables: &[String],
+) -> Run {
     let event = match event_from_json(event_json) {
         Ok(event) => event,
         Err(error) => return Run::failed(Vec::new(), Some(error)),
@@ -87,7 +101,7 @@ pub fn run(source: &str, event_json: &str, enrichment_tables: &[String]) -> Run 
 
     // The same verdict the editor shows, so "no errors on screen" and "it
     // runs" can never disagree.
-    let checked = crate::check(source, Some(event_json), enrichment_tables);
+    let checked = crate::check_spans(source, spans, Some(event_json), enrichment_tables);
     if checked.diagnostics.iter().any(crate::is_error) {
         return Run::failed(checked.diagnostics, None);
     }
@@ -111,7 +125,7 @@ pub fn run(source: &str, event_json: &str, enrichment_tables: &[String]) -> Run 
             vector::compile_config(enrichment_tables),
         ) {
             Ok(result) => result,
-            Err(diagnostics) => return Run::failed(convert(&diagnostics, &index), None),
+            Err(diagnostics) => return Run::failed(convert(&diagnostics, spans), None),
         },
     };
 
@@ -137,7 +151,7 @@ pub fn run(source: &str, event_json: &str, enrichment_tables: &[String]) -> Run 
     Run {
         compiled: true,
         vrl_version: VRL_VERSION.to_owned(),
-        diagnostics: convert(&result.warnings, &index),
+        diagnostics: convert(&result.warnings, spans),
         event: json(target.value),
         metadata: json(target.metadata),
         output,

@@ -383,9 +383,9 @@ check(
   [true, true],
 );
 check(
-  'fleet/config: the program a remap keeps in a file is found and read',
+  'fleet/config: the program a remap keeps in a file is found and read, as `file` reads it',
   fleet.programs,
-  [{ component: 'product-a-normalizer', path: 'programs/product_a.vrl', file: 4, read: true }],
+  [{ component: 'product-a-normalizer', path: 'programs/product_a.vrl', file: 4, read: true, join: 'file' }],
 );
 check(
   'fleet/config: each table says who reads it — inline, from a file, by keyword — and the rest are unused',

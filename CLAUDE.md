@@ -217,6 +217,23 @@ Free and open source. Full phased plan lives in @docs/PLAN.md.
   decision, and the diagnostics point at the line either way. The plan's
   "sufijo `!` automático" is deliberately not implemented.
 
+- A `.vrl` file a `remap` loads is checked **inside that transform**, as
+  Vector compiles it: `files` joined in order, each followed by a newline
+  (`compile_vrl_program`, `src/transforms/remap.rs`), compiled once; `file`
+  read as it is. The join is `vrl-check-core/src/program.rs`, and every
+  diagnostic and label carries the `part` it is in. Never compile "the file
+  with the earlier files pasted in front": a block can open in one file and
+  close in another. Which transforms load a file comes from the pipelines
+  the graph reads (`contexts.ts`); the questions in between — where a
+  diagnostic belongs, whether transforms disagree, whether a fix is safe —
+  are `context.ts`, vscode-free and covered by `npm run test:context`,
+  which holds the fixtures to the `vector validate` output recorded beside
+  them. A type-dependent fix is offered only when **every** transform and
+  every occurrence reports the same diagnostic (`safeEverywhere`). The
+  chosen transform is compiled per keystroke; the others after typing
+  stops, because a file in 22 transforms of 15 files costs ~0.5 s for all.
+  The sample beside a transform's **first** file types it: that is the
+  transform's input.
 - A sample event (`program.vrl.sample.json`) types the program, and the shape it
   builds is deliberately OPEN: the fields it has get its types, every other
   field stays `any`. Reading it as a closed shape makes `.event.original = ...`
@@ -290,7 +307,7 @@ Free and open source. Full phased plan lives in @docs/PLAN.md.
 ## Verification
 
 - `cargo test` across the workspace before closing out a phase.
-- `npm test` runs nine suites; `test:snippets` compiles every expansion and
+- `npm test` runs ten suites; `test:snippets` compiles every expansion and
   `test:diagnostics` compiles the corpus, including every block the injection
   grammars paint as VRL inside a Vector config. Anything this repo shows as
   valid VRL has to be accepted by the pinned compiler. `test:analysis` covers
@@ -308,7 +325,11 @@ Free and open source. Full phased plan lives in @docs/PLAN.md.
   `editors/vscode/src/tablefiles.ts`, the guess at where a path written for
   Vector's machine is in the workspace, and the CSV row count; `test:markers`
   covers `editors/vscode/src/markers.ts`, which edits a config to write the
-  `# vrl-tools: terminal` comment.
+  `# vrl-tools: terminal` comment. `test:context` walks
+  `test-corpus/remap-context*/` from the disk to each file's in-context
+  diagnostics and holds them to the `vector-validate.txt` Vector printed;
+  with `VECTOR` set to a binary of the pinned release it validates the
+  fixtures again live.
 - **Test the path that finds the input, not only the path that takes it.**
   Every topology test passed its files explicitly, so the code that decides
   *which* files are a pipeline had no test at all — and read an entire

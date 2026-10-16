@@ -1,0 +1,38 @@
+# The same files in different transforms mean different programs. Vector
+# 0.58.0 rejects this config, and what it reports is what the editor has to
+# report, in the file and on the line each error is in:
+#
+# - `untyped` loads b.vrl without a.vrl before it: `flag` is undefined and
+#   `.kind` could be anything (E701, E103);
+# - `typed` loads e.vrl after a.vrl, which makes its `??` unnecessary (E651),
+#   while in `untyped` the same line needs it;
+# - `alone` is the only transform loading f.vrl, so the fix for its E651
+#   breaks nothing else;
+# - `broken` has an error that is an error in any context (E105).
+[sources.in]
+type = "demo_logs"
+format = "json"
+
+[transforms.typed]
+type = "remap"
+inputs = ["in"]
+files = ["${VECTOR_CONFIG_DIR}/a.vrl", "${VECTOR_CONFIG_DIR}/e.vrl"]
+
+[transforms.untyped]
+type = "remap"
+inputs = ["in"]
+files = ["${VECTOR_CONFIG_DIR}/b.vrl", "${VECTOR_CONFIG_DIR}/e.vrl"]
+
+[transforms.alone]
+type = "remap"
+inputs = ["in"]
+files = ["${VECTOR_CONFIG_DIR}/a.vrl", "${VECTOR_CONFIG_DIR}/f.vrl"]
+
+[transforms.broken]
+type = "remap"
+inputs = ["in"]
+files = ["${VECTOR_CONFIG_DIR}/a.vrl", "${VECTOR_CONFIG_DIR}/g.vrl"]
+
+[sinks.out]
+type = "blackhole"
+inputs = ["typed", "untyped", "alone", "broken"]

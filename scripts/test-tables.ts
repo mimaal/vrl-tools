@@ -64,6 +64,21 @@ check(
   candidates('../tables/geo.csv', 'fleet/config/a.toml'),
   ['fleet/tables/geo.csv', 'tables/geo.csv'],
 );
+check(
+  '`${VECTOR_CONFIG_DIR}` is the directory of the config naming it',
+  candidates('${VECTOR_CONFIG_DIR}/src/a.vrl', 'test-corpus/remap-context/config.toml'),
+  ['test-corpus/remap-context/src/a.vrl'],
+);
+check(
+  '…and the `--config-dir` the workspace is set up with, first',
+  candidates('$VECTOR_CONFIG_DIR/a.vrl', 'config/base/a.toml', ['config/']),
+  ['config/a.vrl', 'config/base/a.vrl'],
+);
+check(
+  'a longer name is another variable',
+  candidates('${VECTOR_CONFIG_DIRS}/a.vrl', 'a.toml'),
+  ['${VECTOR_CONFIG_DIRS}/a.vrl'],
+);
 check('`./` means nothing', candidates('./geo.csv', 'a.toml'), ['geo.csv']);
 check('an empty path is nowhere', candidates('  ', 'a.toml'), []);
 

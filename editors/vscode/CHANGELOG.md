@@ -4,6 +4,63 @@ Versions before 0.5.0 were never published; they exist as tags and as `.vsix`
 files built locally. They are listed here because the history explains what the
 extension is.
 
+## Unreleased
+
+A `remap` with `files = [...]` is one program, and a `.vrl` file is now
+checked as part of it. Vector joins the files in order, appends a newline to
+each and compiles the result once (`compile_vrl_program`,
+`src/transforms/remap.rs`); every file was checked on its own instead, a page
+torn out of a book. On one production config — about 290 remaps, 441 program
+files, accepted by `vector validate` — that was 1,394 errors Vector never
+reports (853 undefined variables, 266 unhandled fallible assignments, 194
+and 77 more from types an earlier file had settled, 3 blocks opened in one
+file and closed in another, one unnecessary `??`), and not one error that
+only shows in context. The fixtures in `test-corpus/remap-context/` and
+`remap-context-errors/` were validated with Vector 0.58.0, and what it
+reports is what the editor reports, file and line included.
+
+- **The program is built the way Vector builds it.** The joined text is
+  compiled, not the file with the earlier files pasted in front, so a block
+  can open in one file and close in another; a file without a final newline
+  does not run into the next; a file named twice is two places in the
+  program, and each is checked. Every diagnostic and every label goes back to
+  the file and line it is in. Errors in the transform's other files are one
+  line at the top of the file, each a click away.
+- **Paths are found as Vector's machine would read them.** A path under
+  `${VECTOR_CONFIG_DIR}` — the variable Vector reads `--config-dir` from —
+  is looked for under the configured `vrl-tools.vectorConfigDir` and beside
+  the config naming it. The same lookup finds the programs whose enrichment
+  lookups the graph reports.
+- **One file, several transforms.** The file is checked in a transform of the
+  pipeline chosen with *Choose pipeline*, or the one you picked for it from
+  the status bar or the line at the top of the file. Every other transform
+  loading it is compiled too, once typing stops, and when they disagree the
+  file says so: "clean in 1 transform (`untyped`), errors in 1 transform
+  (`typed`)". A file no transform loads is checked on its own, as before,
+  and says so.
+- **Edits travel.** An earlier file being edited, saved or not, re-checks the
+  files after it.
+- **A quick fix for an unnecessary `??`**, offered only when every transform
+  loading the file, and every place in each where it is loaded, finds it
+  unnecessary. Where one does not, the diagnostic says which transform still
+  needs it.
+- **Hover and completion know the context.** Hovering a variable or a path
+  gives its type where the file starts, as the compiler has it after the
+  files before ("`flag`: `boolean` on entry to this file in transform `t`");
+  completion offers the variables those files define, and the paths the
+  transform's other files use.
+- **Run runs the transform.** *Run on sample event* runs the joined program,
+  on the sample beside the transform's first file — its input — so what runs
+  is what was checked.
+
+Measured through the wasm module in Node, median of 25 runs, on synthetic
+programs of 40 lines per file: a transform of 15 files (648 lines) compiles
+in 22 ms, of 30 files in 45 ms, of 15 files of 100 lines in 55 ms. Answers are
+kept by transform and file contents, so a keystroke recompiles only the
+programs the file is in. A file loaded by 22 transforms of 15 files takes
+494 ms for all 22, which is why only the chosen one is compiled per
+keystroke and the rest 1.5 s after typing stops, yielding between each.
+
 ## 0.8.0 — 2026-10-01
 
 0.7.2 read the pipeline that exposed it correctly — 16 files given with

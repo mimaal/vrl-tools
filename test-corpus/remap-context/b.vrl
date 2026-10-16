@@ -1,0 +1,5 @@
+# Uses what a.vrl defined. On its own: `.kind` could be anything, and `flag` is undefined.
+k = to_string(.kind)
+if !flag {
+  .k = k
+}

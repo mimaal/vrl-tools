@@ -11,6 +11,20 @@ language used by [Vector](https://vector.dev).
   It runs as you type, the compiler's notes and labels come through as related
   information, and documented error codes link to
   [errors.vrl.dev](https://errors.vrl.dev).
+- **A file is checked inside the transform that loads it.** A `remap` with
+  `files = [...]` is one program: Vector joins the files in order, each
+  followed by a newline, and compiles the result once. So a `.vrl` file is
+  compiled the same way, with the files the transform loads before it, and
+  every error is put back on the file and line it is in. A variable an
+  earlier file defines is defined, a type it settles is settled, a block one
+  file opens can be closed by another. Paths are found the way Vector's
+  machine would read them, `${VECTOR_CONFIG_DIR}` included. When several
+  transforms load a file, the status bar and a line at the top of the file
+  say which one it is checked in, and let you pick another; if they disagree
+  about it, the file says so. Edits to an earlier file, saved or not, show up
+  in the later ones. Hover a variable or a path to see its type where the
+  file starts, and completion offers the variables the earlier files define.
+  A file no transform loads is checked on its own, and says so.
 - **Vector's own functions, not just the standard library.** A `remap`
   transform can call more than the `vrl` crate defines: the enrichment table
   lookups (`find_enrichment_table_records`, `get_enrichment_table_record`), the
@@ -104,6 +118,9 @@ language used by [Vector](https://vector.dev).
   `for_each` and friends — and after a `.` it offers the event paths this file
   already uses. Signature help follows the cursor from one argument to the
   next, named arguments included.
+- **A quick fix for an unnecessary `??`**, offered only when it is
+  unnecessary in every transform that loads the file: removing it where one
+  transform has typed the value would break another where it can still fail.
 - **Run a program on a sample event.** Put `program.vrl.sample.json` next to
   `program.vrl` and `VRL: Run on sample event` compiles the program, runs it on
   that event and opens the result beside the source. The sample also types the

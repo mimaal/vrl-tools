@@ -12,6 +12,7 @@
 //! Vector accepts it — for the pinned version of the language, which is
 //! [`VRL_VERSION`].
 
+mod program;
 mod run;
 pub(crate) mod sample;
 mod stdlib;
@@ -23,6 +24,10 @@ use serde::{Deserialize, Serialize};
 use vrl::compiler::Function;
 use vrl::diagnostic::{Diagnostic as VrlDiagnostic, DiagnosticList, Severity as VrlSeverity};
 
+pub use program::{
+    check_program, check_program_json, run_program, run_program_json, types_on_entry,
+    types_on_entry_json, EntryTypes, Join,
+};
 pub use run::{run, run_json, Run};
 pub use stdlib::{
     stdlib, stdlib_json, Closure, Example, Function as StdlibFunction, Parameter, Stdlib,
@@ -30,6 +35,8 @@ pub use stdlib::{
 // Re-exported rather than defined here: the conversion is shared with the
 // topology reader, which points at places in a Vector config the same way.
 pub use editor_text::{LineIndex, Position, Range};
+
+use program::Spans;
 
 /// The version of the `vrl` crate this checker compiles against.
 ///
@@ -113,6 +120,10 @@ pub struct Diagnostic {
     /// `OVER_DEFENSIVE`.
     #[serde(default)]
     pub relaxed_by_sample: bool,
+    /// For a program joined from several files, which of them `range` is in,
+    /// counted in the order they were joined. Absent for a single source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<usize>,
 }
 
 /// A span the compiler pointed at while explaining a diagnostic.
@@ -122,6 +133,10 @@ pub struct Label {
     pub message: String,
     pub primary: bool,
     pub range: Range,
+    /// Which joined file `range` is in, as for [`Diagnostic::part`]. A label
+    /// can be in another file than the diagnostic it explains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<usize>,
 }
 
 /// Mirrors `vrl::diagnostic::Severity`.
@@ -176,8 +191,21 @@ pub(crate) fn functions() -> &'static [Box<dyn Function>] {
 /// having none at all is worse still.
 #[must_use]
 pub fn check(source: &str, sample_event: Option<&str>, enrichment_tables: &[String]) -> Check {
-    let index = LineIndex::new(source);
+    check_spans(
+        source,
+        &Spans::One(LineIndex::new(source)),
+        sample_event,
+        enrichment_tables,
+    )
+}
 
+/// [`check`], for a source whose spans `spans` maps back to what was written.
+pub(crate) fn check_spans(
+    source: &str,
+    spans: &Spans<'_>,
+    sample_event: Option<&str>,
+    enrichment_tables: &[String],
+) -> Check {
     let (external, sample_error) = match sample_event.map(sample::event_from_json) {
         None => (sample::unknown_env(), None),
         Some(Ok(event)) => (sample::external_env(&event), None),
@@ -192,14 +220,14 @@ pub fn check(source: &str, sample_event: Option<&str>, enrichment_tables: &[Stri
         &external,
         vector::compile_config(enrichment_tables),
     ) {
-        Ok(result) => (true, convert(&result.warnings, &index)),
-        Err(diagnostics) => (false, convert(&diagnostics, &index)),
+        Ok(result) => (true, convert(&result.warnings, spans)),
+        Err(diagnostics) => (false, convert(&diagnostics, spans)),
     };
 
     vector::explain_missing_tables(&mut diagnostics, enrichment_tables);
 
     if typed_with_sample {
-        relax_over_defensive(&mut diagnostics, source, enrichment_tables, &index);
+        relax_over_defensive(&mut diagnostics, source, enrichment_tables, spans);
 
         // If every reason to reject the program was "your error handling is
         // redundant for this event", the program compiles for the events it
@@ -234,7 +262,7 @@ fn relax_over_defensive(
     diagnostics: &mut [Diagnostic],
     source: &str,
     enrichment_tables: &[String],
-    index: &LineIndex<'_>,
+    spans: &Spans<'_>,
 ) {
     if !diagnostics
         .iter()
@@ -249,8 +277,8 @@ fn relax_over_defensive(
         &sample::unknown_env(),
         vector::compile_config(enrichment_tables),
     ) {
-        Ok(result) => convert(&result.warnings, index),
-        Err(diagnostics) => convert(&diagnostics, index),
+        Ok(result) => convert(&result.warnings, spans),
+        Err(diagnostics) => convert(&diagnostics, spans),
     };
 
     for diagnostic in diagnostics {
@@ -260,7 +288,11 @@ fn relax_over_defensive(
 
         let unconditional = baseline
             .iter()
-            .any(|other| other.code == diagnostic.code && other.range == diagnostic.range);
+            .any(|other| {
+                other.code == diagnostic.code
+                    && other.range == diagnostic.range
+                    && other.part == diagnostic.part
+            });
         if unconditional {
             continue;
         }
@@ -289,32 +321,39 @@ pub fn check_json(
     serde_json::to_string(&check(source, sample_event, enrichment_tables))
 }
 
-pub(crate) fn convert(diagnostics: &DiagnosticList, index: &LineIndex<'_>) -> Vec<Diagnostic> {
+pub(crate) fn convert(diagnostics: &DiagnosticList, spans: &Spans<'_>) -> Vec<Diagnostic> {
     diagnostics
         .iter()
-        .map(|diagnostic| convert_one(diagnostic, index))
+        .map(|diagnostic| convert_one(diagnostic, spans))
         .collect()
 }
 
-fn convert_one(diagnostic: &VrlDiagnostic, index: &LineIndex<'_>) -> Diagnostic {
+fn convert_one(diagnostic: &VrlDiagnostic, spans: &Spans<'_>) -> Diagnostic {
     let labels: Vec<Label> = diagnostic
         .labels
         .iter()
-        .map(|label| Label {
-            message: label.message.clone(),
-            primary: label.primary,
-            range: index.range(label.span.range()),
+        .map(|label| {
+            let (part, range) = spans.range(label.span.range());
+            Label {
+                message: label.message.clone(),
+                primary: label.primary,
+                range,
+                part,
+            }
         })
         .collect();
 
     // Underline the primary label; fall back to the first label, since a
     // diagnostic pinned nowhere would be reported at the top of the file and
     // read as noise.
-    let range = labels
+    let (range, part) = labels
         .iter()
         .find(|label| label.primary)
         .or_else(|| labels.first())
-        .map_or_else(Range::default, |label| label.range);
+        .map_or_else(
+            || (Range::default(), spans.first_part()),
+            |label| (label.range, label.part),
+        );
 
     Diagnostic {
         severity: diagnostic.severity.into(),
@@ -328,6 +367,7 @@ fn convert_one(diagnostic: &VrlDiagnostic, index: &LineIndex<'_>) -> Diagnostic 
             .map(std::string::ToString::to_string)
             .collect(),
         relaxed_by_sample: false,
+        part,
         documentation_url: DOCUMENTED_CODES
             .contains(&diagnostic.code)
             .then(|| format!("https://errors.vrl.dev/{}", diagnostic.code)),

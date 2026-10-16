@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 
+import type { Check as ProgramCheck, EntryTypes } from '../editors/vscode/src/checker.js';
 import { ROOT } from './grammar-harness.js';
 
 /** Mirrors `vrl_check_core::Check`; see editors/vscode/src/checker.ts. */
@@ -132,6 +133,14 @@ export interface StdlibFunction {
 
 interface WasmModule {
   check(source: string, sampleEventJson?: string, enrichmentTables?: string[]): string;
+  check_program(parts: string[], join: string, sampleEventJson?: string, enrichmentTables?: string[]): string;
+  run_program(parts: string[], join: string, eventJson: string, enrichmentTables?: string[]): string;
+  types_on_entry(
+    before: string[],
+    sampleEventJson: string | undefined,
+    enrichmentTables: string[] | undefined,
+    names: string[],
+  ): string;
   run(source: string, eventJson: string, enrichmentTables?: string[]): string;
   topology(source: string, fileName: string): string;
   enrichment_tables(source: string, fileName: string): string[] | undefined;
@@ -180,6 +189,40 @@ export function check(
   enrichmentTables: readonly string[] = [],
 ): Check {
   return JSON.parse(load().check(source, sampleEventJson, [...enrichmentTables])) as Check;
+}
+
+/**
+ * Compiles the program a `remap` builds from `parts`, joined as `join` says.
+ * The answer is the extension's own `Check`, every diagnostic with a `part`.
+ */
+export function checkProgram(
+  parts: readonly string[],
+  join: 'file' | 'files',
+  sampleEventJson?: string,
+  enrichmentTables: readonly string[] = [],
+): ProgramCheck {
+  return JSON.parse(
+    load().check_program([...parts], join, sampleEventJson, [...enrichmentTables]),
+  ) as ProgramCheck;
+}
+
+/** `run`, for the program `checkProgram` checks. */
+export function runProgram(
+  parts: readonly string[],
+  join: 'file' | 'files',
+  eventJson: string,
+  enrichmentTables: readonly string[] = [],
+): RunResult {
+  return JSON.parse(load().run_program([...parts], join, eventJson, [...enrichmentTables])) as RunResult;
+}
+
+/** The types of `names` once the files `before` have run. */
+export function typesOnEntry(
+  before: readonly string[],
+  names: readonly string[],
+  sampleEventJson?: string,
+): EntryTypes {
+  return JSON.parse(load().types_on_entry([...before], sampleEventJson, undefined, [...names])) as EntryTypes;
 }
 
 /** Compiles `source` against `eventJson` and runs it. */

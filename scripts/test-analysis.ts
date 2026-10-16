@@ -16,8 +16,10 @@ import {
   enclosingCall,
   identifierAt,
   isInCommentOrString,
+  assignedVariables,
   pathAt,
   pathsIn,
+  pathUnder,
 } from '../editors/vscode/src/analysis.js';
 
 let failed = 0;
@@ -78,6 +80,19 @@ check('after a closed string', isInCommentOrString('x = "hello" |', 12), false);
 check('a # inside a string is not a comment', isInCommentOrString('x = "a # b" |', 12), false);
 check('inside a raw string', isInCommentOrString("x = s'ab|c'", 8), true);
 check('an escaped quote does not close the string', isInCommentOrString('x = "a\\"b|"', 9), true);
+
+// --- pathUnder and assignedVariables ------------------------------------
+check('the whole path under the cursor', pathUnder('.y = to_string(.kind.sub) ?? ""', 17)?.text, '.kind.sub');
+check('a path the cursor is just after', pathUnder('.kind', 5)?.text, '.kind');
+check('a trailing dot is not part of it', pathUnder('x = .a.', 5)?.text, '.a');
+check('member access on a variable is no path', pathUnder('fields.client', 8), undefined);
+check(
+  'variables assigned at the start of a statement',
+  assignedVariables(
+    ['flag = false', '.kind = "x"', 'parsed, err = parse_json(.m)', 'if x == 1 { k = 2 }', '# z = 3', 's = "w = 1"'].join('\n'),
+  ),
+  ['flag', 'parsed', 'err', 'k', 's'],
+);
 
 // --- pathAt ------------------------------------------------------------
 check('an event path being typed', pathAt('.foo.ba', 7)?.text, '.foo.ba');

@@ -165,6 +165,10 @@ pub struct ProgramRef {
     pub file: usize,
     /// Whether [`Options::programs`] had it.
     pub read: bool,
+    /// How the component's programs are joined into the one Vector compiles.
+    /// The component's entries are consecutive and in the order it names
+    /// them, a file named twice included twice.
+    pub join: Option<config::ProgramJoin>,
 }
 
 /// One file of a pipeline, as given to [`analyse_files`].
@@ -232,6 +236,7 @@ fn programs_of(components: &[Component], given: &[Program]) -> Vec<ProgramRef> {
                 path: path.clone(),
                 file: component.file,
                 read: given.iter().any(|program| program.path == *path),
+                join: component.program_join,
             })
         })
         .collect()
@@ -1531,6 +1536,37 @@ inputs = [\"a\", \"ok\"]
         assert_eq!(readers(&after, "hosts"), ["filed", "inline"]);
         assert_eq!(readers(&after, "geo"), ["filed"]);
         assert!(readers(&after, "spare").is_empty());
+    }
+
+    /// `files` is one program, joined in the order written, a file named
+    /// twice included twice; `file` is the file as it is. The editor compiles
+    /// a `.vrl` file inside the transform that loads it from exactly this.
+    #[test]
+    fn the_files_of_a_remap_are_listed_in_order_with_how_they_are_joined() {
+        use crate::config::ProgramJoin;
+
+        let files = [file(
+            "config/a.toml",
+            "[sources.in]\ntype = \"demo_logs\"\nformat = \"json\"\n\
+             [transforms.many]\ntype = \"remap\"\ninputs = [\"in\"]\nfiles = [\"a.vrl\", \"b.vrl\", \"a.vrl\"]\n\
+             [transforms.one]\ntype = \"remap\"\ninputs = [\"in\"]\nfile = \"a.vrl\"\n\
+             [transforms.both]\ntype = \"remap\"\ninputs = [\"in\"]\nfile = \"a.vrl\"\nfiles = [\"b.vrl\"]\n\
+             [sinks.out]\ntype = \"blackhole\"\ninputs = [\"many\", \"one\", \"both\"]\n",
+        )];
+        let analysis = analyse_files(&files, "config");
+        let of = |id: &str| -> Vec<(&str, Option<ProgramJoin>)> {
+            analysis
+                .programs
+                .iter()
+                .filter(|program| program.component == id)
+                .map(|program| (program.path.as_str(), program.join))
+                .collect()
+        };
+        let joined = Some(ProgramJoin::Files);
+
+        assert_eq!(of("many"), [("a.vrl", joined), ("b.vrl", joined), ("a.vrl", joined)]);
+        assert_eq!(of("one"), [("a.vrl", Some(ProgramJoin::File))]);
+        assert!(of("both").iter().all(|(_, join)| join.is_none()), "Vector refuses both");
     }
 
     /// Asked for, only the tables somebody on screen reads are drawn.

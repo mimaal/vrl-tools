@@ -1,13 +1,16 @@
 import * as vscode from 'vscode';
 
 import {
+  assignedVariables,
   completionContextAt,
   enclosingCall,
   identifierAt,
   isInCommentOrString,
   pathsIn,
+  pathUnder,
 } from './analysis';
 import type { StdlibFunction, VrlChecker } from './checker';
+import type { DiagnosticRunner, InContext } from './diagnostics';
 
 /**
  * Hover, completion and signature help.
@@ -24,6 +27,7 @@ import type { StdlibFunction, VrlChecker } from './checker';
  */
 export function registerLanguageFeatures(
   checker: VrlChecker,
+  runner: DiagnosticRunner,
   output: vscode.OutputChannel,
 ): vscode.Disposable[] {
   const stdlib = checker.stdlib();
@@ -36,10 +40,10 @@ export function registerLanguageFeatures(
   const selector: vscode.DocumentSelector = { language: 'vrl' };
 
   return [
-    vscode.languages.registerHoverProvider(selector, new VrlHoverProvider(functions)),
+    vscode.languages.registerHoverProvider(selector, new VrlHoverProvider(functions, checker, runner)),
     vscode.languages.registerCompletionItemProvider(
       selector,
-      new VrlCompletionProvider(stdlib.functions),
+      new VrlCompletionProvider(stdlib.functions, checker, runner),
       '.',
       '%',
     ),
@@ -53,28 +57,68 @@ export function registerLanguageFeatures(
 }
 
 class VrlHoverProvider implements vscode.HoverProvider {
-  constructor(private readonly functions: ReadonlyMap<string, StdlibFunction>) {}
+  constructor(
+    private readonly functions: ReadonlyMap<string, StdlibFunction>,
+    private readonly checker: VrlChecker,
+    private readonly runner: DiagnosticRunner,
+  ) {}
 
-  provideHover(
+  async provideHover(
     document: vscode.TextDocument,
     position: vscode.Position,
-  ): vscode.Hover | undefined {
+  ): Promise<vscode.Hover | undefined> {
     const line = document.lineAt(position.line).text;
     if (isInCommentOrString(line, position.character)) {
       return undefined;
     }
 
-    const word = identifierAt(line, position.character);
+    const path = pathUnder(line, position.character);
+    const word = path ? undefined : identifierAt(line, position.character);
     const fn = word && this.functions.get(word.text);
-    if (!word || !fn) {
-      return undefined;
+    if (word && fn) {
+      return new vscode.Hover(
+        describe(fn, { long: true }),
+        new vscode.Range(position.line, word.start, position.line, word.end),
+      );
     }
 
+    // A variable or a path, in a file a transform loads: what the files
+    // before this one leave it as. Only the compiler says, and only there.
+    const name = path ?? word;
+    const inContext = name && (await this.runner.program(document.uri));
+    if (!name || !inContext) {
+      return undefined;
+    }
+    const [type] = typesOnEntry(this.checker, inContext, [name.text]);
+    if (type === undefined) {
+      return undefined;
+    }
+    const where = `on entry to this file in transform \`${inContext.context.component}\``;
+    const text =
+      type === null
+        ? `\`${name.text}\` is not defined ${where}.`
+        : `\`${name.text}\`: \`${type}\` ${where}.`;
     return new vscode.Hover(
-      describe(fn, { long: true }),
-      new vscode.Range(position.line, word.start, position.line, word.end),
+      new vscode.MarkdownString(text),
+      new vscode.Range(position.line, name.start, position.line, name.end),
     );
   }
+}
+
+/**
+ * The types of `names` where the file first starts in its transform's
+ * program: after the files before its first occurrence. `undefined` for each
+ * when the files before do not compile on their own — a block they open is
+ * closed later — and nothing can be said.
+ */
+function typesOnEntry(
+  checker: VrlChecker,
+  inContext: InContext,
+  names: readonly string[],
+): (string | null | undefined)[] {
+  const before = inContext.texts.slice(0, inContext.at[0] ?? 0);
+  const entry = checker.typesOnEntry(before, names, inContext.sample?.json, inContext.tables);
+  return entry.known ? names.map((_, index) => entry.types[index] ?? null) : names.map(() => undefined);
 }
 
 class VrlCompletionProvider implements vscode.CompletionItemProvider {
@@ -85,14 +129,18 @@ class VrlCompletionProvider implements vscode.CompletionItemProvider {
    */
   private readonly functionItems: vscode.CompletionItem[];
 
-  constructor(functions: readonly StdlibFunction[]) {
+  constructor(
+    functions: readonly StdlibFunction[],
+    private readonly checker: VrlChecker,
+    private readonly runner: DiagnosticRunner,
+  ) {
     this.functionItems = functions.map(functionCompletion);
   }
 
-  provideCompletionItems(
+  async provideCompletionItems(
     document: vscode.TextDocument,
     position: vscode.Position,
-  ): vscode.CompletionItem[] {
+  ): Promise<vscode.CompletionItem[]> {
     const line = document.lineAt(position.line).text;
     const context = completionContextAt(line, position.character);
 
@@ -107,10 +155,64 @@ class VrlCompletionProvider implements vscode.CompletionItemProvider {
         position.line,
         context.path.end,
       );
-      return this.paths(document, context.path.text, range);
+      return [...this.paths(document, context.path.text, range), ...(await this.contextPaths(document, context.path.text, range))];
     }
 
-    return this.functionItems;
+    return [...this.functionItems, ...(await this.variables(document))];
+  }
+
+  /**
+   * The paths the other files of the transform use, which this one is likely
+   * to use too: `.kind`, set three files earlier, is as good a suggestion as
+   * a path this file already mentions.
+   */
+  private async contextPaths(
+    document: vscode.TextDocument,
+    typed: string,
+    range: vscode.Range,
+  ): Promise<vscode.CompletionItem[]> {
+    const inContext = await this.runner.program(document.uri);
+    if (!inContext) {
+      return [];
+    }
+    const own = new Set(pathsIn(document.getText()));
+    const others = inContext.texts.filter((_, index) => !inContext.at.includes(index));
+    const paths = [...new Set(others.flatMap(pathsIn))].filter(
+      (path) => path.startsWith(typed[0]) && path !== typed && !own.has(path),
+    );
+    return paths.map((path) => {
+      const item = new vscode.CompletionItem(path, vscode.CompletionItemKind.Field);
+      item.detail = `used in transform ${inContext.context.component}`;
+      item.range = range;
+      item.insertText = path;
+      item.sortText = `z${path}`;
+      return item;
+    });
+  }
+
+  /**
+   * The variables the files before this one define, with the type the
+   * compiler gives each on entry. Names come from reading the files; which
+   * of them are defined, and as what, from compiling them.
+   */
+  private async variables(document: vscode.TextDocument): Promise<vscode.CompletionItem[]> {
+    const inContext = await this.runner.program(document.uri);
+    if (!inContext || (inContext.at[0] ?? 0) === 0) {
+      return [];
+    }
+    const before = inContext.texts.slice(0, inContext.at[0]);
+    const names = [...new Set(before.flatMap(assignedVariables))];
+    const types = typesOnEntry(this.checker, inContext, names);
+    return names.flatMap((name, index) => {
+      const type = types[index];
+      if (!type) {
+        return [];
+      }
+      const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Variable);
+      item.detail = `${type} · defined before this file in ${inContext.context.component}`;
+      item.sortText = `y${name}`;
+      return [item];
+    });
   }
 
   /**

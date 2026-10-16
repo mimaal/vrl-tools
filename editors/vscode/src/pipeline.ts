@@ -392,7 +392,7 @@ function relative(_folder: vscode.WorkspaceFolder, uri: vscode.Uri): string {
 }
 
 /** A directory as written in a setting, without its trailing separators. */
-function trimDir(dir: string): string {
+export function trimDir(dir: string): string {
   return dir.trim().replace(/[\\/]+$/, '');
 }
 

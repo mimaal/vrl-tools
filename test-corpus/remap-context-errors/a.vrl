@@ -1,0 +1,3 @@
+# Defines a variable and fixes the type of a field, for the files after it.
+flag = false
+.kind = "x"

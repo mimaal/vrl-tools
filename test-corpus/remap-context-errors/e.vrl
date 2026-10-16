@@ -1,0 +1,2 @@
+# After a.vrl, `.kind` is a string and this cannot fail; without it, it can.
+.y = to_string(.kind) ?? ""

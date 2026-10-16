@@ -89,6 +89,12 @@
         "enablement": "editorLangId == vrl"
       },
       {
+        "command": "vrl-tools.chooseTransform",
+        "title": "Check this file in another transform",
+        "category": "VRL",
+        "enablement": "editorLangId == vrl"
+      },
+      {
         "command": "vrl-tools.showPipelineGraph",
         "title": "Show pipeline graph",
         "category": "VRL",

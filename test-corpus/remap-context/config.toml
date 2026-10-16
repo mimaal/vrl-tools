@@ -1,0 +1,16 @@
+# One remap whose program is five files, joined the way Vector joins `files`:
+# each file followed by a newline, in order, compiled as one program.
+# `vector validate` 0.58.0 accepts it; each file on its own does not compile.
+[sources.in]
+type = "demo_logs"
+format = "json"
+
+[transforms.t]
+type = "remap"
+inputs = ["in"]
+files = ["${VECTOR_CONFIG_DIR}/a.vrl", "${VECTOR_CONFIG_DIR}/b.vrl", "${VECTOR_CONFIG_DIR}/c.vrl",
+  "${VECTOR_CONFIG_DIR}/d.vrl", "${VECTOR_CONFIG_DIR}/b.vrl"]
+
+[sinks.out]
+type = "blackhole"
+inputs = ["t"]

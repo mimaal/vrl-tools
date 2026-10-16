@@ -144,6 +144,49 @@ export function pathAt(line: string, character: number): Span | undefined {
   return { text, start, end: character };
 }
 
+/**
+ * The whole path the cursor is on, for hover: `pathAt`, carried on to the end
+ * of the path rather than stopping at the cursor. A trailing `.` is not part
+ * of it.
+ */
+export function pathUnder(line: string, character: number): Span | undefined {
+  let end = Math.min(character, line.length);
+  while (end < line.length && (isIdentifierChar(line[end]) || line[end] === '.' || line[end] === '%')) {
+    end++;
+  }
+  while (end > character && line[end - 1] === '.') {
+    end--;
+  }
+  const path = pathAt(line, end);
+  return path && path.start <= character && path.text.length > 1 ? path : undefined;
+}
+
+/** Words that start a statement and are never a variable being assigned. */
+const KEYWORDS = new Set(['if', 'else', 'abort', 'return', 'null', 'true', 'false']);
+
+/**
+ * The variables a program assigns at the start of a statement — `x = …` and
+ * `x, err = …` — in the order first assigned.
+ *
+ * A suggestion list, not a scope analysis: a name assigned inside a block is
+ * listed too. Whoever offers these asks the compiler which are defined.
+ */
+export function assignedVariables(source: string): string[] {
+  const names: string[] = [];
+  for (const line of source.split(/\r?\n/)) {
+    const code = stripCommentsAndStrings(line);
+    for (const statement of code.split(/[;{}]/)) {
+      const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:,\s*([A-Za-z_][A-Za-z0-9_]*)\s*)?=(?![=~])/.exec(statement);
+      for (const name of [match?.[1], match?.[2]]) {
+        if (name && !KEYWORDS.has(name) && !names.includes(name)) {
+          names.push(name);
+        }
+      }
+    }
+  }
+  return names;
+}
+
 /** What to offer at the cursor. */
 export function completionContextAt(line: string, character: number): CompletionContext {
   if (isInCommentOrString(line, character)) {

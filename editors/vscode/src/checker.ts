@@ -41,12 +41,29 @@ export interface VrlDiagnostic {
   readonly labels: readonly VrlLabel[];
   readonly notes: readonly string[];
   readonly documentationUrl: string | null;
+  /** `true` when a sample made this unnecessary error handling, and only a warning. */
+  readonly relaxedBySample?: boolean;
+  /**
+   * For a program joined from several files, which of them `range` is in,
+   * in the order they were joined. Absent for a single source.
+   */
+  readonly part?: number;
 }
 
 export interface VrlLabel {
   readonly message: string;
   readonly primary: boolean;
   readonly range: VrlRange;
+  /** Which joined file `range` is in; a label can be in another file than its diagnostic. */
+  readonly part?: number;
+}
+
+/** What the files before one leave behind. Mirrors `vrl_check_core::EntryTypes`. */
+export interface EntryTypes {
+  /** `false` when the files before do not compile on their own. */
+  readonly known: boolean;
+  /** One per name asked about: its type, or null when it is not defined there. */
+  readonly types: readonly (string | null)[];
 }
 
 export interface VrlRange {
@@ -194,6 +211,13 @@ export interface TopologyProgram {
   /** The config file naming it, an index into `Topology.files`. */
   readonly file: number;
   readonly read: boolean;
+  /**
+   * How the component's files are joined into the one program Vector
+   * compiles; null when it names both `file` and `files`. A component's
+   * entries are consecutive, in the order it names them. Optional because a
+   * module older than 0.9.0 does not send it.
+   */
+  readonly join?: 'file' | 'files' | null;
 }
 
 /** How to read a pipeline. Mirrors `vector_topology::Options`. */
@@ -289,7 +313,15 @@ export interface TopologyError {
 
 interface WasmModule {
   check(source: string, sampleEventJson?: string, enrichmentTables?: string[]): string;
+  check_program(parts: string[], join: string, sampleEventJson?: string, enrichmentTables?: string[]): string;
   run(source: string, eventJson: string, enrichmentTables?: string[]): string;
+  run_program(parts: string[], join: string, eventJson: string, enrichmentTables?: string[]): string;
+  types_on_entry(
+    before: string[],
+    sampleEventJson: string | undefined,
+    enrichmentTables: string[] | undefined,
+    names: string[],
+  ): string;
   stdlib(): string;
   topology(source: string, fileName: string): string;
   topology_files(filesJson: string, title: string, focus?: string): string;
@@ -373,6 +405,53 @@ export class VrlChecker {
     return JSON.parse(
       this.call((wasm) => wasm.check(source, sampleEventJson, [...enrichmentTables])),
     ) as Check;
+  }
+
+  /**
+   * Compiles the program a `remap` builds from `parts`, the files' contents
+   * in the order it names them. Every diagnostic and label says which part
+   * it is in. The sample types the event the first part receives.
+   */
+  checkProgram(
+    parts: readonly string[],
+    join: 'file' | 'files',
+    sampleEventJson?: string,
+    enrichmentTables: readonly string[] = [],
+  ): Check {
+    return JSON.parse(
+      this.call((wasm) =>
+        wasm.check_program([...parts], join, sampleEventJson, [...enrichmentTables]),
+      ),
+    ) as Check;
+  }
+
+  /** `run`, for the program `checkProgram` checks. */
+  runProgram(
+    parts: readonly string[],
+    join: 'file' | 'files',
+    eventJson: string,
+    enrichmentTables: readonly string[] = [],
+  ): Run {
+    return JSON.parse(
+      this.call((wasm) => wasm.run_program([...parts], join, eventJson, [...enrichmentTables])),
+    ) as Run;
+  }
+
+  /**
+   * The types of `names` — variables, or paths like `.kind` — once the files
+   * `before` have run: what a file after them starts from.
+   */
+  typesOnEntry(
+    before: readonly string[],
+    names: readonly string[],
+    sampleEventJson?: string,
+    enrichmentTables: readonly string[] = [],
+  ): EntryTypes {
+    return JSON.parse(
+      this.call((wasm) =>
+        wasm.types_on_entry([...before], sampleEventJson, [...enrichmentTables], [...names]),
+      ),
+    ) as EntryTypes;
   }
 
   /**

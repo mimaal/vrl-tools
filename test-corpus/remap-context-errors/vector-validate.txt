@@ -1,0 +1,72 @@
+
+Transform errors
+----------------
+x Transform "alone": 
+error[E651]: unnecessary error coalescing operation
+  ┌─ :6:6
+  │
+6 │ .z = to_string(.kind) ?? "none"
+  │      ^^^^^^^^^^^^^^^^ -- ------ this expression never resolves
+  │      │                │
+  │      │                remove this error coalescing operation
+  │      this expression can't fail
+  │
+  = see language documentation at https://vrl.dev
+  = try your code in the VRL REPL, learn more at https://vrl.dev/examples
+
+x Transform "broken": 
+error[E105]: call to undefined function
+  ┌─ :6:6
+  │
+6 │ .w = uppercase(.kind)
+  │      ^^^^^^^^^
+  │      │
+  │      undefined function
+  │      did you mean "upcase"?
+  │
+  = learn more about error code 105 at https://errors.vrl.dev/105
+  = see language documentation at https://vrl.dev
+  = try your code in the VRL REPL, learn more at https://vrl.dev/examples
+
+x Transform "typed": 
+error[E651]: unnecessary error coalescing operation
+  ┌─ :6:6
+  │
+6 │ .y = to_string(.kind) ?? ""
+  │      ^^^^^^^^^^^^^^^^ -- -- this expression never resolves
+  │      │                │
+  │      │                remove this error coalescing operation
+  │      this expression can't fail
+  │
+  = see language documentation at https://vrl.dev
+  = try your code in the VRL REPL, learn more at https://vrl.dev/examples
+
+x Transform "untyped": 
+error[E103]: unhandled fallible assignment
+  ┌─ :2:5
+  │
+2 │ k = to_string(.kind)
+  │ --- ^^^^^^^^^^^^^^^^ this expression is fallible because at least one argument's type cannot be verified to be valid
+  │ │
+  │ or change this to an infallible assignment:
+  │ k, err = to_string(.kind)
+  │
+  = see documentation about error handling at https://errors.vrl.dev/#handling
+  = see functions characteristics documentation at https://vrl.dev/expressions/#function-call-characteristics
+  = learn more about error code 103 at https://errors.vrl.dev/103
+  = see language documentation at https://vrl.dev
+  = try your code in the VRL REPL, learn more at https://vrl.dev/examples
+
+error[E701]: call to undefined variable
+  ┌─ :3:5
+  │
+3 │ if !flag {
+  │     ^^^^
+  │     │
+  │     undefined variable
+  │     did you mean "false"?
+  │
+  = see language documentation at https://vrl.dev
+  = try your code in the VRL REPL, learn more at https://vrl.dev/examples
+
+

@@ -133,6 +133,11 @@ pub struct Component {
     /// and its `files`. Relative to the directory Vector is started in, which
     /// the config does not say.
     pub programs: Vec<String>,
+    /// How Vector puts `programs` together into the one program it compiles:
+    /// `None` when the `remap` names both `file` and `files`, which Vector
+    /// refuses, or neither.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program_join: Option<ProgramJoin>,
     /// For an enrichment table read from a file, the path of its data: a
     /// `file` table's `file.path`, a `geoip` or `mmdb` table's `path`.
     pub path: Option<String>,
@@ -1064,6 +1069,7 @@ fn push(
                 lookups: Vec::new(),
                 opaque_lookups: false,
                 programs: Vec::new(),
+                program_join: None,
                 path: None,
                 terminal: Vec::new(),
                 csv_headers: true,
@@ -1080,6 +1086,7 @@ fn push(
         vrl_in(&entry.body)
     };
     let programs = programs(entry.role, &component_type, &entry.body);
+    let program_join = program_join(&programs, &entry.body);
     let path = table_path(entry.role, &component_type, &entry.body);
     let csv_headers = !matches!(
         entry
@@ -1136,6 +1143,7 @@ fn push(
         lookups: found.tables,
         opaque_lookups: found.opaque,
         programs,
+        program_join,
         path,
         csv_headers,
     });
@@ -1238,6 +1246,30 @@ fn programs(role: Role, component_type: &str, body: &Value) -> Vec<String> {
         }));
     }
     paths
+}
+
+/// How a `remap`'s files become one program (`RemapConfig::compile_vrl_program`,
+/// `src/transforms/remap.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgramJoin {
+    /// `file`: the file as it is.
+    File,
+    /// `files`: each file followed by a newline, concatenated in order.
+    Files,
+}
+
+/// Which of the two a `remap` uses, when it uses exactly one. Vector refuses
+/// both at once ("must provide exactly one of `source` or `file` or `files`").
+fn program_join(programs: &[String], body: &Value) -> Option<ProgramJoin> {
+    if programs.is_empty() {
+        return None;
+    }
+    match (body.get("file"), body.get("files")) {
+        (Some(_), None) => Some(ProgramJoin::File),
+        (None, Some(_)) => Some(ProgramJoin::Files),
+        _ => None,
+    }
 }
 
 /// Where an enrichment table's data is: `file.path` for a `file` table

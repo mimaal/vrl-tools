@@ -1,0 +1,2 @@
+# An error in any context: there is no function by this name.
+.w = uppercase(.kind)

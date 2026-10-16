@@ -1,0 +1,2 @@
+# Only `alone` loads this file, and there `.kind` is a string.
+.z = to_string(.kind) ?? "none"

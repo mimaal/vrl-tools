@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 
 import type { Run, VrlChecker } from './checker';
+import type { DiagnosticRunner } from './diagnostics';
 import type { SampleStore } from './sample';
 import type { EnrichmentTables } from './tables';
 
@@ -26,6 +27,7 @@ export function registerRun(
   checker: VrlChecker,
   samples: SampleStore,
   tables: EnrichmentTables,
+  runner: DiagnosticRunner,
   output: vscode.OutputChannel,
 ): vscode.Disposable[] {
   const results = new ResultDocuments();
@@ -40,10 +42,14 @@ export function registerRun(
         return;
       }
 
+      // A file a transform loads runs as part of that transform's program,
+      // which is what was checked: the sample beside the transform's first
+      // file is its input, and the result is the event the transform emits.
       const document = editor.document;
-      const sample = samples.read(document.uri);
+      const inContext = await runner.program(document.uri);
+      const sample = inContext ? inContext.sample : samples.read(document.uri);
       if (!sample) {
-        await offerToCreateSample(samples, document.uri);
+        await offerToCreateSample(samples, inContext?.first ?? document.uri);
         return;
       }
 
@@ -54,7 +60,9 @@ export function registerRun(
         return;
       }
 
-      const result = checker.run(document.getText(), sample.json, tables.names());
+      const result = inContext
+        ? checker.runProgram(inContext.texts, inContext.context.join, sample.json, inContext.tables)
+        : checker.run(document.getText(), sample.json, tables.names());
       output.appendLine(
         `Ran ${basename(document.uri)} against ${basename(sample.uri)}: ` +
           `${result.compiled ? 'compiled' : 'did not compile'}` +
@@ -77,7 +85,10 @@ export function registerRun(
       // would otherwise have its path truncated at that character, and two
       // files could land on one output document.
       const uri = vscode.Uri.from({ scheme: SCHEME, path: `${document.uri.path}.output.jsonc` });
-      results.set(uri, render(result, document.uri, sample.uri, checker.vrlVersion));
+      results.set(
+        uri,
+        render(result, document.uri, sample.uri, checker.vrlVersion, inContext?.context.component),
+      );
 
       const shown = await vscode.workspace.openTextDocument(uri);
       await vscode.window.showTextDocument(shown, {
@@ -147,9 +158,12 @@ function render(
   program: vscode.Uri,
   sample: vscode.Uri,
   vrlVersion: string,
+  transform?: string,
 ): string {
   const header = [
-    `// ${basename(program)} on ${basename(sample)}, vrl ${vrlVersion}`,
+    transform
+      ? `// Transform ${transform}, the program ${basename(program)} is part of, on ${basename(sample)}, vrl ${vrlVersion}`
+      : `// ${basename(program)} on ${basename(sample)}, vrl ${vrlVersion}`,
   ];
 
   if (result.aborted) {

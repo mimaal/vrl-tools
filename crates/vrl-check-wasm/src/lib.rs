@@ -74,6 +74,71 @@ pub fn run(source: &str, event_json: &str, enrichment_tables: Option<Vec<String>
     })
 }
 
+/// Compiles the program a `remap` builds from several files, as JSON.
+///
+/// `parts` are the files' contents in the order the transform names them, a
+/// file named twice included twice; `join` is `"files"` (each followed by a
+/// newline, as `files = [...]` is read) or `"file"`. The shape is
+/// `vrl_check_core::Check`, with a `part` on every diagnostic and label saying
+/// which file its range is in. See `vrl_check_core::check_program`.
+#[wasm_bindgen]
+#[must_use]
+pub fn check_program(
+    parts: Vec<String>,
+    join: &str,
+    sample_event_json: Option<String>,
+    enrichment_tables: Option<Vec<String>>,
+) -> String {
+    let tables = enrichment_tables.unwrap_or_default();
+    vrl_check_core::check_program_json(&parts, join_of(join), sample_event_json.as_deref(), &tables)
+        .unwrap_or_else(|error| failed(&error))
+}
+
+/// [`run`], for the program [`check_program`] checks.
+#[wasm_bindgen]
+#[must_use]
+pub fn run_program(
+    parts: Vec<String>,
+    join: &str,
+    event_json: &str,
+    enrichment_tables: Option<Vec<String>>,
+) -> String {
+    let tables = enrichment_tables.unwrap_or_default();
+    vrl_check_core::run_program_json(&parts, join_of(join), event_json, &tables)
+        .unwrap_or_else(|error| failed(&error))
+}
+
+/// The types of `names` — variables and paths — once the files `before` have
+/// run, as JSON. The shape is `vrl_check_core::EntryTypes`.
+#[wasm_bindgen]
+#[must_use]
+pub fn types_on_entry(
+    before: Vec<String>,
+    sample_event_json: Option<String>,
+    enrichment_tables: Option<Vec<String>>,
+    names: Vec<String>,
+) -> String {
+    let tables = enrichment_tables.unwrap_or_default();
+    vrl_check_core::types_on_entry_json(&before, sample_event_json.as_deref(), &tables, &names)
+        .unwrap_or_else(|_| "{\"known\":false,\"types\":[]}".to_owned())
+}
+
+fn join_of(join: &str) -> vrl_check_core::Join {
+    if join == "file" {
+        vrl_check_core::Join::File
+    } else {
+        vrl_check_core::Join::Files
+    }
+}
+
+fn failed(error: &impl std::fmt::Display) -> String {
+    format!(
+        "{{\"compiled\":false,\"vrlVersion\":\"{}\",\"diagnostics\":[],\"internalError\":{}}}",
+        vrl_check_core::VRL_VERSION,
+        serde_json_string(&error.to_string()),
+    )
+}
+
 /// The standard library as JSON, for hover, completion and signature help.
 ///
 /// It comes out of the same module that compiles programs, so what the editor
@@ -220,6 +285,26 @@ mod tests {
 
         assert!(json.contains("\"parse_json\""), "the stdlib is in the dump");
         assert!(json.contains("\"vrlVersion\""), "so is the version");
+    }
+
+    #[test]
+    fn a_joined_program_crosses_the_boundary() {
+        let parts = vec![
+            "x = 1
+"
+            .to_owned(),
+            ".y = x
+"
+            .to_owned(),
+        ];
+        let json = check_program(parts.clone(), "files", None, None);
+        assert!(json.contains("\"compiled\":true"), "{json}");
+
+        let json = check_program(parts[1..].to_vec(), "files", None, None);
+        assert!(json.contains("\"part\":0"), "{json}");
+
+        let json = types_on_entry(parts[..1].to_vec(), None, None, vec!["x".to_owned()]);
+        assert_eq!(json, "{\"known\":true,\"types\":[\"integer\"]}");
     }
 
     #[test]

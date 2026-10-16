@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import * as vscode from 'vscode';
 
 import type { PipelineOptions, Topology, TopologyTable, VrlChecker } from './checker';
-import { NAME_PATTERN_SETTING, sameFile, TERMINAL_SETTING } from './pipeline';
+import { configured, NAME_PATTERN_SETTING, sameFile, TERMINAL_SETTING, trimDir } from './pipeline';
 import type { Pipeline } from './pipeline';
 import { candidates, countRows } from './tablefiles';
 
@@ -110,13 +110,22 @@ export async function locate(
   if (!config || !folder) {
     return undefined;
   }
-  for (const candidate of candidates(written, config.name)) {
+  for (const candidate of candidates(written, config.name, configDirs(folder))) {
     const uri = vscode.Uri.joinPath(folder.uri, candidate);
     if (await isFile(uri)) {
       return uri;
     }
   }
   return undefined;
+}
+
+/**
+ * The `--config-dir` directories a folder is set up with, as a path under
+ * `${VECTOR_CONFIG_DIR}` is resolved against them. A pattern is not one
+ * directory, so it is left to the config's own directory.
+ */
+function configDirs(folder: vscode.WorkspaceFolder): string[] {
+  return (configured(folder)?.dirs ?? []).map(trimDir).filter((dir) => !/[*?[{]/.test(dir));
 }
 
 async function isFile(uri: vscode.Uri): Promise<boolean> {

@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 
 import { VrlChecker } from './checker';
-import { DiagnosticRunner } from './diagnostics';
+import { chooseTransform, CHOOSE_TRANSFORM_COMMAND, ProgramContexts } from './contexts';
+import { CoalescingFixes, ContextLens, DiagnosticRunner } from './diagnostics';
 import { registerFindings } from './findings';
 import { registerLanguageFeatures } from './language';
 import { registerRun } from './run';
@@ -52,18 +53,33 @@ export function activate(context: vscode.ExtensionContext): void {
   const tables = new EnrichmentTables(checker, output, () => runner?.recheckAll());
   context.subscriptions.push(tables);
 
-  runner = new DiagnosticRunner(checker, samples, tables, status, output);
-  context.subscriptions.push(runner);
+  // Shared by the graph, the sidebar and the diagnostics, so a workspace with
+  // more than one pipeline in it never has them showing different ones.
+  const choice = new PipelineChoice(context.workspaceState);
+  context.subscriptions.push(choice);
 
-  context.subscriptions.push(...registerLanguageFeatures(checker, output));
-  context.subscriptions.push(...registerRun(checker, samples, tables, output));
+  // Which transforms load each .vrl file, so a file is checked inside the
+  // program Vector builds from it rather than on its own.
+  const programs = new ProgramContexts(checker, choice, context.workspaceState, output);
+  context.subscriptions.push(programs);
+
+  runner = new DiagnosticRunner(checker, samples, tables, programs, status, output);
+  context.subscriptions.push(runner);
+  context.subscriptions.push(
+    vscode.commands.registerCommand(CHOOSE_TRANSFORM_COMMAND, (uri?: vscode.Uri) =>
+      chooseTransform(programs, uri),
+    ),
+    vscode.languages.registerCodeActionsProvider({ language: 'vrl' }, new CoalescingFixes(runner), {
+      providedCodeActionKinds: CoalescingFixes.kinds,
+    }),
+    vscode.languages.registerCodeLensProvider({ language: 'vrl' }, new ContextLens(runner)),
+  );
+
+  context.subscriptions.push(...registerLanguageFeatures(checker, runner, output));
+  context.subscriptions.push(...registerRun(checker, samples, tables, runner, output));
 
   // Vector configs, not .vrl files: the graph is the one thing here that
   // works on a YAML, TOML or JSON document.
-  // Shared by the graph and the sidebar, so a workspace with more than one
-  // pipeline in it never has the two showing different ones.
-  const choice = new PipelineChoice(context.workspaceState);
-  context.subscriptions.push(choice);
 
   context.subscriptions.push(...registerTopology(checker, output, context.extensionUri, choice));
 
