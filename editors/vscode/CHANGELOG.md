@@ -4,7 +4,7 @@ Versions before 0.5.0 were never published; they exist as tags and as `.vsix`
 files built locally. They are listed here because the history explains what the
 extension is.
 
-## Unreleased
+## 0.9.0 — 2026-10-16
 
 A `remap` with `files = [...]` is one program, and a `.vrl` file is now
 checked as part of it. Vector joins the files in order, appends a newline to
