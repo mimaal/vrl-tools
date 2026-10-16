@@ -252,7 +252,7 @@ expect(
 );
 expect(
   'a remembered transform that no longer exists is no choice',
-  ids(ordered(errors, 'gone x', undefined))[0],
+  ids(ordered(errors, 'gone\u0000x', undefined))[0],
   'alone',
 );
 const eVerdicts = ['typed', 'untyped'].map((id) => {
@@ -293,7 +293,7 @@ expect('so removing it is offered', fAlone && safeEverywhere(fAlone, f.map((r) =
 
 const removal = fAlone && coalescingRemoval(fAlone);
 const fixed = removal && remove(read('test-corpus/remap-context-errors/f.vrl'), removal);
-expect('the fix deletes the `??` and its default, and nothing else', fixed?.split('\n')[1], '.z = to_string(.kind)');
+expect('the fix deletes the `??` and its default, and nothing else', fixed?.split(/\r?\n/)[1], '.z = to_string(.kind)');
 if (fixed) {
   const after = checkProgram([read('test-corpus/remap-context-errors/a.vrl'), fixed], 'files');
   expect('and with it applied, `alone` compiles', after.diagnostics.filter(isError), []);
