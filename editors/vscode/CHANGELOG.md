@@ -4,7 +4,7 @@ Versions before 0.5.0 were never published; they exist as tags and as `.vsix`
 files built locally. They are listed here because the history explains what the
 extension is.
 
-## Unreleased
+## 1.0.0 — 2026-12-22
 
 **Matches Vector 0.64.0** (the `vrl` crate 0.41.0), up from 0.58.0 / 0.35.0 —
 six Vector releases. Every one of them pins a published `vrl`, and the map is
