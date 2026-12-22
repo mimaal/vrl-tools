@@ -21,7 +21,9 @@
 
 use std::path::{Path, PathBuf};
 
-use vector_topology::outputs::{DROPPED, EXPIRED, LLMOBS, LOGS, METRICS, TRACES, UNMATCHED};
+use vector_topology::outputs::{
+    APM_STATS, DROPPED, EXPIRED, LLMOBS, LOGS, METRICS, TRACES, UNMATCHED,
+};
 
 /// The tag the workspace pins Vector at, read from the manifest so the two
 /// cannot drift.
@@ -133,6 +135,11 @@ fn claims() -> Vec<(&'static str, &'static str, String)> {
             LLMOBS,
             format!("pub const LLMOBS: &str = \"{LLMOBS}\";"),
         ),
+        (
+            "src/sources/datadog_agent/mod.rs",
+            APM_STATS,
+            format!("pub const APM_STATS: &str = \"{APM_STATS}\";"),
+        ),
     ]
 }
 
@@ -176,6 +183,7 @@ fn every_flag_the_table_reads_still_exists() {
                 "disable_metrics",
                 "disable_traces",
                 "disable_llmobs",
+                "enabled_data_types",
             ][..],
         ),
         ("src/transforms/route.rs", &["reroute_unmatched"][..]),
@@ -194,6 +202,14 @@ fn every_flag_the_table_reads_still_exists() {
             );
         }
     }
+
+    // Without `enabled_data_types`, every data type but `apm_stats` is on.
+    let agent = std::fs::read_to_string(root.join("src/sources/datadog_agent/mod.rs"))
+        .expect("datadog_agent reads");
+    assert!(
+        agent.contains("!matches!(self, Self::ApmStats)"),
+        "datadog_agent's defaults changed; re-read `enabled_by_default` and update outputs.rs",
+    );
 }
 
 /// `reroute_dropped` is `remap`'s alone, which is why the table keys it on the
@@ -227,58 +243,73 @@ fn reroute_dropped_is_still_only_remaps() {
 
 /// The merge `config::assemble` reproduces: the top-level files of a
 /// `--config-dir` read as one value before any component is built, with
-/// `merge_values`' rules — lists concatenated, a scalar replaced by the later
-/// one of its kind, two kinds refused.
+/// `ConfigNode::merge`'s rules (`src/config/loading/merge.rs`, since Vector
+/// 0.62) — lists concatenated, a scalar replaced by the later one, two
+/// non-strings of different kinds refused, and a string against another
+/// scalar left to the field's schema: `resolve_scalar_history` converts the
+/// string with `parse_bool` / `parse_integer` / `parse_number`, and refuses a
+/// number that would have to become a string. That is `Value::merges_with`.
 ///
 /// And the one place the crate knowingly differs: it merges in file-name
-/// order, where Vector merges in the order `read_dir` lists the directory —
-/// its `serde_json` keeps insertion order, and nothing sorts. If Vector starts
-/// sorting, the difference is gone and the doc on `config::merge` is wrong.
+/// order, where Vector merges in the order `read_dir` lists the directory,
+/// and nothing sorts. If Vector starts sorting, the difference is gone and
+/// the doc on `config::merge` is wrong.
 #[test]
 fn the_merge_is_still_vectors() {
     let Some(root) = vector_source() else {
         return;
     };
     let read = |file: &str| {
-        std::fs::read_to_string(root.join(file)).unwrap_or_else(|error| panic!("{file}: {error}"))
+        std::fs::read_to_string(root.join(file))
+            .unwrap_or_else(|error| panic!("{file}: {error}"))
+            .replace("\r\n", "\n")
     };
 
-    let representation = read("src/config/loading/representation.rs");
+    let merge = read("src/config/loading/merge.rs");
     for rule in [
-        "(Value::String(_), Value::String(other)) => Ok(Value::String(other))",
-        "(Value::Bool(_), Value::Bool(other)) => Ok(Value::Bool(other))",
-        "if number_type(&value) == number_type(&other)",
-        "value.extend(other);",
+        "values.extend(other);",
+        "if !previous.is_string() && !next.is_string() && kind(previous) != kind(next) {",
+        "|| (!original.is_string() && converted.is_string())",
+        "|| kind(&converted) != kind(resolved)",
+        "Value::Number(number) if number.is_i64() || number.is_u64() => \"integer\",",
         "Incompatible types at path",
     ] {
         assert!(
-            representation.contains(rule),
-            "merge_values no longer has `{rule}`; re-read it and update Value's merge in \
-             crates/vector-topology/src/config.rs",
+            merge.contains(rule),
+            "ConfigNode's merge no longer has `{rule}`; re-read src/config/loading/merge.rs and \
+             update Value::merges_with in crates/vector-topology/src/config.rs",
         );
     }
 
-    let loader = read("src/config/loading/loader.rs");
+    let coercion = read("src/config/loading/schema_coercion.rs");
+    for rule in [
+        "\"true\" | \"True\" | \"TRUE\" => Some(true),",
+        "\"false\" | \"False\" | \"FALSE\" => Some(false),",
+        "matches!(input, \"\" | \"~\") || input.eq_ignore_ascii_case(\"null\")",
+        "if let Some(num) = parse_integer(input) {",
+    ] {
+        assert!(
+            coercion.contains(rule),
+            "schema coercion no longer has `{rule}`; update Value::merges_with",
+        );
+    }
     assert!(
-        loader.contains("merge_into_map(&mut root, map)?"),
-        "load_from_dir no longer merges the top-level files into one value",
-    );
-    let load_dir_into = loader
-        .split("fn load_dir_into")
-        .nth(1)
-        .and_then(|rest| rest.split("fn load_file").next())
-        .expect("load_dir_into is still there");
-    assert!(
-        !load_dir_into.contains("sort"),
-        "Vector now sorts a config directory; config::merge's doc says it does not",
+        read("src/serde.rs").contains("[(\"0x\", 16), (\"0o\", 8), (\"0b\", 2)]"),
+        "parse_integer changed its radix prefixes; update reads_as_integer",
     );
 
-    let manifest = read("Cargo.toml");
+    let loader = read("src/config/loading/loader.rs");
     assert!(
-        manifest
-            .lines()
-            .any(|line| line.starts_with("serde_json") && line.contains("preserve_order")),
-        "Vector's serde_json no longer keeps insertion order",
+        loader.contains("for file in files.into_fields().into_values() {\n                                    root.merge(file)?;"),
+        "a --config-dir no longer merges its top-level files into one value",
+    );
+    let read_directory = loader
+        .split("fn read_directory")
+        .nth(1)
+        .expect("read_directory is still there");
+    assert!(
+        !read_directory.contains("sort"),
+        "Vector now sorts a config directory; config::merge's doc says it does not",
     );
 }
 

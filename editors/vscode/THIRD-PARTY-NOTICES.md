@@ -25,13 +25,14 @@ and fails on any licence not accepted in `about.toml`.
 
 ## Summary
 
-- **MIT License** — 244 components
+- **MIT License** — 233 components
 - **Unicode License v3** — 19 components
 - **Apache License 2.0** — 11 components
-- **BSD 3-Clause "New" or "Revised" License** — 6 components
+- **BSD 3-Clause "New" or "Revised" License** — 11 components
 - **Mozilla Public License 2.0** — 4 components
 - **zlib License** — 2 components
 - **BSD Zero Clause License** — 1 component
+- **BSD 2-Clause "Simplified" License** — 1 component
 - **Boost Software License 1.0** — 1 component
 - **Creative Commons Zero v1.0 Universal** — 1 component
 - **ISC License** — 1 component
@@ -66,7 +67,7 @@ Applies to:
 - [ciborium-io 0.2.2](https://github.com/enarx/ciborium)
 - [ciborium-ll 0.2.2](https://github.com/enarx/ciborium)
 - [ciborium 0.2.2](https://github.com/enarx/ciborium)
-- [codespan-reporting 0.12.0](https://github.com/brendanzab/codespan)
+- [codespan-reporting 0.13.1](https://github.com/brendanzab/codespan)
 - [ua-parser 0.2.2](https://github.com/ua-parser/uap-rust/)
 
 ```
@@ -489,9 +490,9 @@ Applies to:
 
 Applies to:
 
-- [prost-derive 0.13.5](https://github.com/tokio-rs/prost)
-- [prost-types 0.13.5](https://github.com/tokio-rs/prost)
-- [prost 0.13.5](https://github.com/tokio-rs/prost)
+- [prost-derive 0.14.6](https://github.com/tokio-rs/prost)
+- [prost-types 0.14.6](https://github.com/tokio-rs/prost)
+- [prost 0.14.6](https://github.com/tokio-rs/prost)
 
 ```
                               Apache License
@@ -782,6 +783,45 @@ limitations under the License.
 
 ```
 
+## BSD 2-Clause "Simplified" License
+
+Applies to:
+
+- [zstd-sys 2.2.0+zstd.1.6.0](https://github.com/gyscos/zstd-rs)
+
+```
+The decoders for legacy formats, in zstd/lib/legacy/, include code under the
+2-clause BSD license:
+
+BSD 2-Clause License
+
+Copyright (C) 2013-2016, Yann Collet.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+```
+
 ## BSD 3-Clause "New" or "Revised" License
 
 Applies to:
@@ -881,6 +921,86 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+```
+
+## BSD 3-Clause "New" or "Revised" License
+
+Applies to:
+
+- [zstd-safe 8.4.0](https://github.com/gyscos/zstd-rs)
+- [zstd-sys 2.2.0+zstd.1.6.0](https://github.com/gyscos/zstd-rs)
+- [zstd 0.14.5](https://github.com/gyscos/zstd-rs)
+
+```
+BSD 3-Clause License
+
+Copyright (c) 2026, Alexandre Bury
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+```
+
+## BSD 3-Clause "New" or "Revised" License
+
+Applies to:
+
+- [zstd-sys 2.2.0+zstd.1.6.0](https://github.com/gyscos/zstd-rs)
+
+```
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
@@ -1029,6 +1149,48 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+```
+
+## BSD 3-Clause "New" or "Revised" License
+
+Applies to:
+
+- [zstd-sys 2.2.0+zstd.1.6.0](https://github.com/gyscos/zstd-rs)
+
+```
+The auto-generated bindings are under the 3-clause BSD license:
+
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
@@ -1200,7 +1362,7 @@ express Statement of Purpose.
 
 Applies to:
 
-- [ipcrypt-rs 0.9.5](https://github.com/jedisct1/rust-ipcrypt2)
+- [ipcrypt-rs 0.10.1](https://github.com/jedisct1/rust-ipcrypt2)
 
 ```
 /*
@@ -1719,7 +1881,7 @@ DEALINGS IN THE SOFTWARE.
 
 Applies to:
 
-- [lalrpop-util 0.22.2](https://github.com/lalrpop/lalrpop)
+- [lalrpop-util 0.23.2](https://github.com/lalrpop/lalrpop)
 
 ```
 Copyright (c) 2015 The LALRPOP Project Developers
@@ -2153,7 +2315,7 @@ DEALINGS IN THE SOFTWARE.
 
 Applies to:
 
-- [cmac 0.7.2](https://github.com/RustCrypto/MACs)
+- [cmac 0.8.0](https://github.com/RustCrypto/MACs)
 - [digest 0.10.7](https://github.com/RustCrypto/traits)
 - [hmac 0.13.0](https://github.com/RustCrypto/MACs)
 
@@ -2295,10 +2457,10 @@ DEALINGS IN THE SOFTWARE.
 
 Applies to:
 
-- [aes 0.8.4](https://github.com/RustCrypto/block-ciphers)
+- [bytestring 1.6.1](https://github.com/actix/actix-net/tree/main/bytestring)
 
 ```
-Copyright (c) 2018 Artyom Pavlov
+Copyright (c) 2017-NOW Actix Team
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -2471,7 +2633,6 @@ DEALINGS IN THE SOFTWARE.
 Applies to:
 
 - [block-buffer 0.10.4](https://github.com/RustCrypto/utils)
-- [dbl 0.3.2](https://github.com/RustCrypto/utils)
 
 ```
 Copyright (c) 2018-2019 The RustCrypto Project Developers
@@ -2539,7 +2700,6 @@ Applies to:
 - [cbc 0.2.1](https://github.com/RustCrypto/block-modes)
 - [cfb-mode 0.9.1](https://github.com/RustCrypto/block-modes)
 - [ctr 0.10.1](https://github.com/RustCrypto/block-modes)
-- [ctr 0.9.2](https://github.com/RustCrypto/block-modes)
 - [ofb 0.7.1](https://github.com/RustCrypto/block-modes)
 
 ```
@@ -2685,45 +2845,10 @@ Applies to:
 
 - [block-buffer 0.12.1](https://github.com/RustCrypto/utils)
 - [block-padding 0.4.2](https://github.com/RustCrypto/utils)
+- [dbl 0.5.0](https://github.com/RustCrypto/utils)
 
 ```
 Copyright (c) 2018-2025 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-## MIT License
-
-Applies to:
-
-- [getrandom 0.3.4](https://github.com/rust-random/getrandom)
-
-```
-Copyright (c) 2018-2025 The rust-random Project Developers
-Copyright (c) 2014 The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -2967,80 +3092,10 @@ DEALINGS IN THE SOFTWARE.
 
 Applies to:
 
-- [ppv-lite86 0.2.21](https://github.com/cryptocorrosion/cryptocorrosion)
-
-```
-Copyright (c) 2019 The CryptoCorrosion Contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-## MIT License
-
-Applies to:
-
 - [term 0.7.0](https://github.com/Stebalien/term)
 
 ```
 Copyright (c) 2019 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-## MIT License
-
-Applies to:
-
-- [aes-siv 0.7.0](https://github.com/RustCrypto/AEADs)
-
-```
-Copyright (c) 2019 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -3287,6 +3342,7 @@ DEALINGS IN THE SOFTWARE.
 
 Applies to:
 
+- [aes-siv 0.8.0](https://github.com/RustCrypto/AEADs)
 - [chacha20 0.10.2](https://github.com/RustCrypto/stream-ciphers)
 - [chacha20poly1305 0.11.0](https://github.com/RustCrypto/AEADs)
 
@@ -3954,10 +4010,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 Applies to:
 
 - [rand 0.10.2](https://github.com/rust-random/rand)
-- [rand 0.9.5](https://github.com/rust-random/rand)
-- [rand_chacha 0.9.0](https://github.com/rust-random/rand)
-- [rand_core 0.6.4](https://github.com/rust-random/rand)
-- [rand_core 0.9.5](https://github.com/rust-random/rand)
 
 ```
 Copyright 2018 Developers of the Rand project
@@ -4223,7 +4275,7 @@ SOFTWARE.
 
 Applies to:
 
-- [syslog_loose 0.22.0](https://github.com/FungusHumungus/syslog-loose)
+- [syslog_loose 0.23.0](https://github.com/FungusHumungus/syslog-loose)
 
 ```
 MIT License
@@ -4293,7 +4345,6 @@ DEALINGS IN THE SOFTWARE.
 Applies to:
 
 - [strum 0.28.0](https://github.com/Peternator7/strum)
-- [strum_macros 0.26.4](https://github.com/Peternator7/strum)
 - [strum_macros 0.28.0](https://github.com/Peternator7/strum)
 
 ```
@@ -4325,7 +4376,7 @@ SOFTWARE.
 
 Applies to:
 
-- [prettydiff 0.8.1](https://github.com/romankoblov/prettydiff)
+- [prettydiff 0.9.0](https://github.com/romankoblov/prettydiff)
 
 ```
 MIT License
@@ -4510,7 +4561,7 @@ SOFTWARE.
 
 Applies to:
 
-- [convert_case 0.7.1](https://github.com/rutrum/convert-case)
+- [convert_case 0.12.0](https://github.com/rutrum/convert-case)
 
 ```
 MIT License
@@ -4550,7 +4601,6 @@ Applies to:
 - [community-id 0.2.4](https://github.com/traceflight/rs-community-id)
 - [influxdb-line-protocol 2.0.0](https://github.com/influxdata/influxdb_iox/tree/main/influxdb_line_protocol)
 - [nom-language 0.1.0](https://github.com/rust-bakery/nom)
-- [prost-reflect 0.14.7](https://github.com/andrewhickman/prost-reflect)
 - [saphyr-parser 0.0.12](https://github.com/saphyr-rs/saphyr)
 - [saphyr 0.0.12](https://github.com/saphyr-rs/saphyr)
 - [seahash 4.1.0](https://gitlab.redox-os.org/redox-os/seahash)
@@ -4656,6 +4706,7 @@ Applies to:
 - [pin-project-lite 0.2.17](https://github.com/taiki-e/pin-project-lite)
 - [pin-project 1.1.13](https://github.com/taiki-e/pin-project)
 - [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2)
+- [prost-reflect 0.16.5](https://github.com/andrewhickman/prost-reflect)
 - [quote 1.0.47](https://github.com/dtolnay/quote)
 - [rustversion 1.0.23](https://github.com/dtolnay/rustversion)
 - [serde 1.0.229](https://github.com/serde-rs/serde)
@@ -4821,7 +4872,7 @@ THE SOFTWARE.
 
 Applies to:
 
-- [fancy-regex 0.18.0](https://github.com/fancy-regex/fancy-regex)
+- [fancy-regex 0.20.2](https://github.com/fancy-regex/fancy-regex)
 
 ```
 The MIT License
@@ -5077,7 +5128,7 @@ SOFTWARE.
 
 Applies to:
 
-- [rustyline 17.0.2](https://github.com/kkawakam/rustyline)
+- [rustyline 19.0.0](https://github.com/kkawakam/rustyline)
 
 ```
 The MIT License (MIT)
@@ -5208,7 +5259,7 @@ SOFTWARE.
 
 Applies to:
 
-- [lz4_flex 0.13.1](https://github.com/pseitz/lz4_flex)
+- [lz4_flex 0.14.2](https://github.com/pseitz/lz4_flex)
 
 ```
 The MIT License (MIT)
@@ -5261,26 +5312,6 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-```
-
-## MIT License
-
-Applies to:
-
-- [zstd-safe 7.2.4](https://github.com/gyscos/zstd-rs)
-- [zstd-sys 2.0.16+zstd.1.5.7](https://github.com/gyscos/zstd-rs)
-- [zstd 0.13.3](https://github.com/gyscos/zstd-rs)
-
-```
-The MIT License (MIT)
-Copyright (c) 2016 Alexandre Bury
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -5385,8 +5416,8 @@ DEALINGS IN THE SOFTWARE.
 
 Applies to:
 
-- vector-vrl-category 0.1.0
-- vector-vrl-functions 0.1.0
+- vector-vrl-category 0.64.0
+- vector-vrl-functions 0.64.0
 
 ```
 Mozilla Public License Version 2.0
@@ -5769,8 +5800,8 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Applies to:
 
-- enrichment 0.1.0
-- [vrl 0.35.0](https://github.com/vectordotdev/vrl)
+- enrichment 0.64.0
+- [vrl 0.41.0](https://github.com/vectordotdev/vrl)
 
 ```
 Mozilla Public License, version 2.0

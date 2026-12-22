@@ -110,8 +110,8 @@ comments above — what the program returned, what it did to the metadata,
 whether it aborted. It is the vector.dev playground, except local, against your
 own data, and on the exact compiler version your Vector runs.
 
-The status bar says which of the two answers you are looking at: `VRL 0.35.0`
-for an unknown event, `VRL 0.35.0 · sample` when a sample is in use. Editing
+The status bar says which of the two answers you are looking at: `VRL 0.41.0`
+for an unknown event, `VRL 0.41.0 · sample` when a sample is in use. Editing
 the sample re-checks the program, so the two can be worked on side by side.
 Set `vrl-tools.useSampleEventForDiagnostics` to `false` to always check against
 an unknown event.
@@ -193,7 +193,7 @@ sample-typed checking and running a program against a sample event all work.
 Releases are built by GitHub Actions from a tag, and every one attaches its
 `.vsix` to the GitHub release for anyone who would rather install it by hand.
 
-Pinned to the `vrl` crate `0.35.0`, which is what Vector 0.58.0 depends on.
+Pinned to the `vrl` crate `0.41.0`, which is what Vector 0.64.0 depends on.
 
 ## Development
 

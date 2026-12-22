@@ -43,7 +43,7 @@ use program::Spans;
 /// Pinned exactly in the workspace manifest, and shown to the user, because a
 /// program that compiles here still fails in production if the Vector running
 /// there speaks an older VRL. `version_matches_the_pin` keeps this honest.
-pub const VRL_VERSION: &str = "0.35.0";
+pub const VRL_VERSION: &str = "0.41.0";
 
 /// The Vector release that depends on exactly [`VRL_VERSION`].
 ///
@@ -52,11 +52,11 @@ pub const VRL_VERSION: &str = "0.35.0";
 /// TypeScript means there is one place to change and no second copy to drift:
 /// the extension asks the module.
 ///
-/// Vector's release number is not the crate's: Vector 0.58.0 is the release
-/// whose `Cargo.lock` pins `vrl` 0.35.0. Some Vector releases (0.57.0, and
+/// Vector's release number is not the crate's: Vector 0.64.0 is the release
+/// whose `Cargo.lock` pins `vrl` 0.41.0. Some Vector releases (0.57.0, and
 /// 0.50/0.51 before them) consume `vrl` from git `branch = main` and have no
 /// pinnable crate version at all, so they are not candidates for this pin.
-pub const VECTOR_RELEASE: &str = "0.58.0";
+pub const VECTOR_RELEASE: &str = "0.64.0";
 
 /// Error codes with a page on <https://errors.vrl.dev>. The crate itself only
 /// links this range, and a link to a 404 is worse than no link.

@@ -140,7 +140,7 @@ language used by [Vector](https://vector.dev).
 
 ## Which VRL
 
-The extension tracks the `vrl` crate `0.35.0`, the version Vector 0.58.0
+The extension tracks the `vrl` crate `0.41.0`, the version Vector 0.64.0
 depends on, and shows it in the status bar. A mismatch with the Vector you run
 in production is the usual source of disagreement between an editor and a
 deployment, so it is worth having on screen.

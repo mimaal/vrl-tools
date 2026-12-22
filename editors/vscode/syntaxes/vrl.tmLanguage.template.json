@@ -114,7 +114,7 @@
 
     "keywords": {
       "patterns": [
-        { "name": "keyword.control.vrl", "match": "\\b(?:if|else|abort|return)\\b" },
+        { "name": "keyword.control.vrl", "match": "\\b(?:if|else|abort|return|break)\\b" },
         { "name": "constant.language.vrl", "match": "\\b(?:true|false|null)\\b" }
       ]
     },

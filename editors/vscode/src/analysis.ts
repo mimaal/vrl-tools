@@ -162,7 +162,7 @@ export function pathUnder(line: string, character: number): Span | undefined {
 }
 
 /** Words that start a statement and are never a variable being assigned. */
-const KEYWORDS = new Set(['if', 'else', 'abort', 'return', 'null', 'true', 'false']);
+const KEYWORDS = new Set(['if', 'else', 'abort', 'return', 'break', 'null', 'true', 'false']);
 
 /**
  * The variables a program assigns at the start of a statement — `x = …` and

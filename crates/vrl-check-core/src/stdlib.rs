@@ -92,8 +92,8 @@ pub fn stdlib() -> Stdlib {
 
             Function {
                 name: function.identifier().to_owned(),
-                summary: prose(function.summary()),
-                usage: prose(function.usage()),
+                summary: summary(function.description()),
+                usage: usage(function.description()),
                 parameters: function
                     .parameters()
                     .iter()
@@ -117,18 +117,32 @@ pub fn stdlib() -> Stdlib {
     }
 }
 
-/// Prose, or nothing.
+/// The first paragraph of a function's description.
 ///
-/// `Function::summary` and `Function::usage` default to the literal string
-/// "TODO", and 190 of the 199 functions never override it: the descriptions on
-/// the VRL website live in Vector's cue files, not in this crate. Passing
-/// "TODO" along would put it in a hover, so it comes out empty and the
-/// signature, types, fallibility and examples carry the hover instead.
-fn prose(text: &str) -> String {
-    if text.trim() == "TODO" {
-        return String::new();
-    }
-    text.to_owned()
+/// Since `vrl` 0.36 the trait has one Markdown `description` instead of the
+/// `summary` and `usage` it had before, which defaulted to the literal
+/// "TODO" for most functions. Its doc says the first paragraph is written to
+/// stand alone as a summary, so that is what a completion list shows.
+fn summary(description: &str) -> String {
+    paragraphs(description).next().unwrap_or_default()
+}
+
+/// The description after its first paragraph, the long form a hover shows
+/// below the summary. Empty when the description is one paragraph.
+fn usage(description: &str) -> String {
+    paragraphs(description).skip(1).collect::<Vec<_>>().join("
+
+")
+}
+
+fn paragraphs(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.trim()
+        .split("
+
+")
+        .map(str::trim)
+        .filter(|paragraph| !paragraph.is_empty())
+        .map(str::to_owned)
 }
 
 /// The examples a function documents, or none when asking would panic.
@@ -168,10 +182,12 @@ struct Probe {
 /// Functions that cannot be asked about, for two separate reasons, both of
 /// them landmines in the crate rather than choices here:
 ///
-/// - their examples are built at first use from `CARGO_MANIFEST_DIR` and
-///   `unwrap` it (`vrl-0.35.0/src/stdlib/encode_proto.rs:17`). That variable
-///   exists while cargo is running and nowhere else, so merely *reading*
-///   `examples()` panics inside the shipped wasm module;
+/// - their examples were built at first use from `CARGO_MANIFEST_DIR` and
+///   `unwrap`ped it (`vrl-0.35.0/src/stdlib/encode_proto.rs:17`), a variable
+///   that exists while cargo is running and nowhere else, so merely *reading*
+///   `examples()` panicked inside the shipped wasm module. Since 0.36 they go
+///   through `example_path_or_basename`, which falls back to a relative path,
+///   but the examples still name files the wasm module cannot open;
 /// - compiling a call to them opens a descriptor or schema file named by an
 ///   argument, and panics when it is not there. A placeholder path is exactly
 ///   that case.
@@ -422,7 +438,7 @@ mod tests {
                 .all(|f| f.summary != "TODO" && f.usage != "TODO"),
             "the trait's default prose leaked into the dump",
         );
-        assert_eq!(function("parse_cbor").summary, "parse a string to a CBOR type");
+        assert_eq!(function("parse_cbor").summary, "Parses the `value` as [CBOR](https://cbor.io).");
     }
 
     #[test]

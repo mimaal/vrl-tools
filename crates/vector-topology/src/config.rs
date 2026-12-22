@@ -348,10 +348,42 @@ impl Value {
         }
     }
 
-    /// Whether Vector's `merge_values` would replace one with the other rather
-    /// than refuse: the same kind, and for a number the same kind of number.
-    fn same_kind(&self, other: &Self) -> bool {
-        std::mem::discriminant(self) == std::mem::discriminant(other)
+    /// How Vector merges two values of one field written in two files
+    /// (`ConfigNode::merge_at`, `src/config/loading/merge.rs`).
+    ///
+    /// Two of a kind replace each other, and two non-strings of different
+    /// kinds are refused. A string against a scalar of another kind is decided
+    /// later, by the field's type in Vector's schema
+    /// (`resolve_scalar_history`): every value is converted to it, and the
+    /// merge is refused if any comes out a different kind or a number has to
+    /// become a string. The schema is not here, so the answer is the one the
+    /// string itself decides: if it reads as the other value's kind, the
+    /// merge holds when the field takes that kind; if it does not, no field
+    /// type converts both alike. A string that is not written out —
+    /// a variable or a secret, substituted before the merge is checked —
+    /// cannot be read, so it is not refused.
+    fn merges_with(&self, other: &Self) -> Merge {
+        if std::mem::discriminant(self) == std::mem::discriminant(other) {
+            return Merge::Replaces;
+        }
+        let (text, scalar) = match (self, other) {
+            (Self::Text(text), scalar) | (scalar, Self::Text(text)) => (text, scalar),
+            _ => return Merge::Refused,
+        };
+        let reads = match scalar {
+            Self::Bool(_) => matches!(text.trim(), "true" | "True" | "TRUE" | "false" | "False" | "FALSE"),
+            Self::Integer(_) => reads_as_integer(text),
+            Self::Float(_) => !reads_as_integer(text) && reads_as_float(text),
+            Self::Null => matches!(text.trim(), "" | "~") || text.trim().eq_ignore_ascii_case("null"),
+            _ => return Merge::Refused,
+        };
+        if reads {
+            Merge::IfTyped
+        } else if text.contains('$') || text.contains("SECRET[") {
+            Merge::Unknown
+        } else {
+            Merge::Refused
+        }
     }
 
     /// The kind, for saying two do not merge.
@@ -378,6 +410,50 @@ impl Value {
             _ => self.kind().to_owned(),
         }
     }
+}
+
+/// What [`Value::merges_with`] can tell about two values of one field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Merge {
+    /// The same kind: the later one replaces the earlier.
+    Replaces,
+    /// A string that reads as the other value's kind: Vector takes the later
+    /// one when the field is of that kind, and refuses when it takes strings.
+    IfTyped,
+    /// A string whose value is substituted on Vector's machine.
+    Unknown,
+    /// No field type merges these two.
+    Refused,
+}
+
+/// `parse_integer` in Vector's `src/serde.rs`: a sign, a `0x`/`0o`/`0b`
+/// radix, and underscores only between digits.
+fn reads_as_integer(text: &str) -> bool {
+    let text = text.trim();
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let (digits, radix) = [("0x", 16), ("0o", 8), ("0b", 2)]
+        .into_iter()
+        .find_map(|(prefix, radix)| digits.strip_prefix(prefix).map(|rest| (rest, radix)))
+        .unwrap_or((digits, 10));
+    !digits.is_empty()
+        && separators_between_digits(digits, radix)
+        && digits.chars().all(|c| c == '_' || c.is_digit(radix))
+}
+
+/// `parse_number`'s float half: Rust's `f64` syntax once the separators are
+/// removed.
+fn reads_as_float(text: &str) -> bool {
+    let text = text.trim();
+    separators_between_digits(text, 10) && text.replace('_', "").parse::<f64>().is_ok()
+}
+
+/// `remove_digit_separators`: an underscore only between two digits.
+fn separators_between_digits(text: &str, radix: u32) -> bool {
+    let bytes = text.as_bytes();
+    let digit = |byte: u8| char::from(byte).is_digit(radix);
+    !text.starts_with('_')
+        && !text.ends_with('_')
+        && !bytes.windows(3).any(|w| w[1] == b'_' && (!digit(w[0]) || !digit(w[2])))
 }
 
 /// Reads a YAML Vector configuration.
@@ -913,14 +989,14 @@ struct Clash {
     after: Value,
 }
 
-/// Vector's `merge_values` (`src/config/loading/representation.rs`), noting
+/// Vector's `ConfigNode::merge` (`src/config/loading/merge.rs`), noting
 /// every field it overwrites with a different value.
 ///
 /// Mappings merge key by key, lists are concatenated, and any other value is
-/// replaced by the later one — silently when both are the same kind, with
-/// "Incompatible types" when they are not (a string and a table, an integer
-/// and a float). The replacement is kept here in both cases, because the graph
-/// still has to be drawn; [`clash`] says which it was.
+/// replaced by the later one — silently when Vector accepts the pair, with
+/// "Incompatible types" when it does not ([`Value::merges_with`]). The
+/// replacement is kept here in both cases, because the graph still has to be
+/// drawn; [`clash`] says which it was.
 fn merge_values(
     value: Value,
     other: Value,
@@ -971,9 +1047,9 @@ fn merge_values(
 ///
 /// A warning, because Vector starts: the later file's value is simply the one
 /// it uses, and the earlier file is misleading whoever reads it. An error when
-/// the two are different kinds, which Vector refuses to merge, and when the
-/// field is `type` — the component is then something the rest of its fields
-/// were not written for, and fails validation on the first that does not fit.
+/// Vector refuses the merge ([`Value::merges_with`]), and when the field is
+/// `type` — the component is then something the rest of its fields were not
+/// written for, and fails validation on the first that does not fit.
 fn clash(id: &str, found: &Clash, winner: Origin, names: &[String]) -> Finding {
     let short = |file: usize| {
         names
@@ -983,36 +1059,50 @@ fn clash(id: &str, found: &Clash, winner: Origin, names: &[String]) -> Finding {
     };
     let (earlier, later) = (short(found.before_file), short(winner.file));
     let key = &found.path;
+    let (before, after) = (&found.before, &found.after);
+    let sets = format!(
+        "`{id}` sets `{key}` to {} in {earlier} and to {} in {later}",
+        before.shown(),
+        after.shown(),
+    );
 
-    let (severity, message) = if !found.before.same_kind(&found.after) {
-        (
+    let (severity, message) = match before.merges_with(after) {
+        Merge::Refused => (
             Severity::Error,
             format!(
                 "`{id}` sets `{key}` to {} in {earlier} and to {} in {later}, which Vector refuses \
                  to merge",
-                found.before.kind(),
-                found.after.kind(),
+                before.kind(),
+                after.kind(),
             ),
-        )
-    } else if key == "type" {
-        (
+        ),
+        Merge::IfTyped => {
+            let scalar = if matches!(before, Value::Text(_)) { after } else { before };
+            (
+                Severity::Warning,
+                format!(
+                    "{sets}; Vector keeps {later}'s if `{key}` takes {}, and refuses to merge \
+                     them if it takes a string",
+                    scalar.kind(),
+                ),
+            )
+        }
+        Merge::Unknown => (
+            Severity::Warning,
+            format!(
+                "{sets}; whether Vector merges them depends on what the string holds on its \
+                 machine"
+            ),
+        ),
+        Merge::Replaces if key == "type" => (
             Severity::Error,
             format!(
                 "`{id}` is {} in {earlier} and {} in {later}; Vector keeps {later}'s",
-                found.before.shown(),
-                found.after.shown(),
+                before.shown(),
+                after.shown(),
             ),
-        )
-    } else {
-        (
-            Severity::Warning,
-            format!(
-                "`{id}` sets `{key}` to {} in {earlier} and to {} in {later}; Vector keeps \
-                 {later}'s",
-                found.before.shown(),
-                found.after.shown(),
-            ),
-        )
+        ),
+        Merge::Replaces => (Severity::Warning, format!("{sets}; Vector keeps {later}'s")),
     };
     Finding {
         severity,
@@ -1361,6 +1451,21 @@ impl Fields for Body<'_> {
                     .iter()
                     .filter_map(|item| match item.get("name") {
                         Some(Value::Text(name)) => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        }
+    }
+
+    fn strings(&self, key: &str) -> Option<Vec<String>> {
+        match self.0.get(key)? {
+            Value::List(items) => Some(
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Text(text) => Some(text.clone()),
                         _ => None,
                     })
                     .collect(),

@@ -54,6 +54,7 @@ const CASES: Case[] = [
   { what: 'comment', source: '# just a note', token: 'just', expect: 'comment.line.number-sign.vrl' },
   { what: 'keyword if', source: 'if .a { }', token: 'if', expect: 'keyword.control.vrl' },
   { what: 'keyword abort', source: 'abort', token: 'abort', expect: 'keyword.control.vrl' },
+  { what: 'keyword break (vrl 0.36)', source: 'for_each(.a) -> |_k, _v| { break }', token: 'break', expect: 'keyword.control.vrl' },
   { what: 'boolean literal', source: 'x = true', token: 'true', expect: 'constant.language.vrl' },
   { what: 'null literal', source: 'x = null', token: 'null', expect: 'constant.language.vrl' },
   { what: 'closure parameter', source: 'for_each(.obj) -> |k, v| { }', token: 'k', expect: 'variable.parameter.vrl' },

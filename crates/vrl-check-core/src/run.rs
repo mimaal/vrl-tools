@@ -133,7 +133,7 @@ pub(crate) fn run_spans(
 
     let mut target = TargetValue {
         value: event,
-        metadata: Value::Object(std::collections::BTreeMap::new()),
+        metadata: Value::Object(vrl::value::ObjectMap::new()),
         secrets: Secrets::default(),
     };
 
@@ -146,6 +146,9 @@ pub(crate) fn run_spans(
         // before it stopped is most of the reason to run it.
         Err(Terminate::Abort(error)) => (None, Some(error.to_string()), true),
         Err(Terminate::Error(error)) => (None, Some(error.to_string()), false),
+        // Only an `ExecutionControl` interrupts, and `resolve` installs none;
+        // handled rather than unreachable so a later one cannot panic here.
+        Err(interrupted @ Terminate::Interrupted) => (None, Some(interrupted.to_string()), false),
     };
 
     Run {

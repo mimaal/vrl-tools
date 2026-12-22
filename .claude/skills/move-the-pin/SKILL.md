@@ -28,7 +28,7 @@ So do not pick a number. Find a pair:
    next one.
 3. Confirm the crate version exists on crates.io.
 
-The map as of Vector 0.58.0 is in `CLAUDE.md`. Add the new pair to it.
+The map as of Vector 0.64.0 is in `CLAUDE.md`. Add the new pair to it.
 
 ## What to change
 

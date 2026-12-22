@@ -11,9 +11,9 @@ Free and open source. Full phased plan lives in @docs/PLAN.md.
   so it can be wrapped in an LSP server later.
 - Monorepo: `crates/` for Rust, `editors/vscode` for the extension. This layout
   wins over the flat one sketched in phase 0 of the plan.
-- The `vrl` crate version is pinned exactly (`=0.35.0`) and surfaced in the
-  status bar. That is the version Vector 0.58.0 depends on, confirmed in
-  Vector's `Cargo.lock` at tag `v0.58.0`. The pair lives in one place —
+- The `vrl` crate version is pinned exactly (`=0.41.0`) and surfaced in the
+  status bar. That is the version Vector 0.64.0 depends on, confirmed in
+  Vector's `Cargo.lock` at tag `v0.64.0`. The pair lives in one place —
   `VRL_VERSION` and `VECTOR_RELEASE` in `crates/vrl-check-core/src/lib.rs` —
   and `version_matches_the_pin` checks both against the manifests. The
   extension asks the wasm module for them rather than keeping its own copy.
@@ -23,9 +23,10 @@ Free and open source. Full phased plan lives in @docs/PLAN.md.
   Vector's `Cargo.lock` at the tag before moving the pin; never follow
   Vector's release numbers. The crate is on 0.x and has never published a
   0.58.0.
-  The map as of Vector 0.58.0: 0.58.0 -> 0.35.0, 0.57.0 -> git, 0.56.0 ->
-  0.33.1, 0.55.0 -> 0.32.0, 0.54.0 -> 0.31.0, 0.53.0 -> 0.30.0, 0.52.0 ->
-  0.29.0.
+  The map as of Vector 0.64.0: 0.64.0 -> 0.41.0, 0.63.0 -> 0.40.0, 0.62.0 ->
+  0.39.0, 0.61.0 -> 0.38.0, 0.60.0 -> 0.37.0, 0.59.0 -> 0.36.0, 0.58.0 ->
+  0.35.0, 0.57.0 -> git, 0.56.0 -> 0.33.1, 0.55.0 -> 0.32.0, 0.54.0 ->
+  0.31.0, 0.53.0 -> 0.30.0, 0.52.0 -> 0.29.0.
 
 - Programs compile against `vector_vrl_functions::all()`, not
   `vrl::stdlib::all()`: the standard library plus the functions Vector adds
@@ -63,8 +64,13 @@ Free and open source. Full phased plan lives in @docs/PLAN.md.
 
 - A component can be written across the files of one directory, which
   `--config-dir` reads as **one value before any component is built**
-  (`load_from_dir`, `merge_values`): maps merge, lists concatenate, a scalar
-  set twice is silently the later one's. The graph merges the same way
+  (`InputReader::read_paths`, `ConfigNode::merge` in
+  `src/config/loading/merge.rs` since 0.62): maps merge, lists concatenate, a
+  scalar set twice is silently the later one's. Two non-strings of different
+  kinds are refused; a string against another scalar is left to the field's
+  schema, which converts the string — so `"20"` against `10` is a warning
+  ("if the field takes an integer"), `"many"` an error, and a `${VAR}` cannot
+  be decided (`Value::merges_with`). The graph merges the same way
   (`config::assemble`), within one directory, and **declarations merge too** —
   a file restating `type` next to the route it adds is one component, as
   `vector validate --config-dir` confirmed (0.7.1 kept them apart, and was

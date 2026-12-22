@@ -14,14 +14,14 @@ license = "MIT"
 repository = "https://github.com/mimaal/vrl-tools"
 
 [workspace.dependencies]
-# Pinned exactly. This is the version Vector 0.58.0 depends on, and it is
+# Pinned exactly. This is the version Vector 0.64.0 depends on, and it is
 # surfaced to the user in the status bar: a mismatch with the Vector they run
 # in production is what turns a real diagnostic into a false positive.
 #
 # `stdlib` pulls in `compiler`, `core`, `datadog` and `parsing` on its own, so
 # the feature list below is the smallest one that still gives us the real
 # standard library. Trimming `datadog_*` out is not possible without losing it.
-vrl = { version = "=0.35.0", default-features = false, features = [
+vrl = { version = "=0.41.0", default-features = false, features = [
     "compiler",
     "stdlib",
     "value",
@@ -33,8 +33,8 @@ vrl = { version = "=0.35.0", default-features = false, features = [
 ] }
 # The functions Vector adds on top of the standard library, taken from Vector
 # itself at the release the vrl pin comes from. The tag moves with the pin.
-vector-vrl-functions = { git = "https://github.com/vectordotdev/vector", tag = "v0.58.0", default-features = false }
-enrichment = { git = "https://github.com/vectordotdev/vector", tag = "v0.58.0" }
+vector-vrl-functions = { git = "https://github.com/vectordotdev/vector", tag = "v0.64.0", default-features = false }
+enrichment = { git = "https://github.com/vectordotdev/vector", tag = "v0.64.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Already in the graph through `vrl`; named here for the one place the

@@ -26,10 +26,12 @@
 //! - `opentelemetry` has `logs`, `metrics` and `traces`, and **no default
 //!   output** — an input has to name a port (`src/sources/opentelemetry/config.rs`,
 //!   `fn outputs`).
-//! - `datadog_agent` with `multiple_outputs: true` has `logs`, `metrics`,
-//!   `traces` and `llmobs`, minus each one its `disable_*` flag turns off, and
-//!   no default output. Without `multiple_outputs` it has only the default one
-//!   (`src/sources/datadog_agent/mod.rs`, `fn outputs`).
+//! - `datadog_agent` with `multiple_outputs: true` has one port per data type
+//!   it accepts, and no default output: those listed in `enabled_data_types`
+//!   or, when it is absent, `logs`, `metrics`, `traces` and `llmobs` — never
+//!   `apm_stats` by default — minus each one its deprecated `disable_*` flag
+//!   turns off. Without `multiple_outputs` it has only the default one
+//!   (`src/sources/datadog_agent/mod.rs`, `fn outputs` and `is_enabled`).
 //!
 //! **Transforms**
 //! - `route` has one output per entry of its `route` map, named after it, plus
@@ -76,6 +78,8 @@ pub const METRICS: &str = "metrics";
 pub const TRACES: &str = "traces";
 /// `datadog_agent`'s fourth port.
 pub const LLMOBS: &str = "llmobs";
+/// `datadog_agent`'s fifth port, since Vector 0.62, off unless listed.
+pub const APM_STATS: &str = "apm_stats";
 
 /// What a component offers to the components reading it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -132,6 +136,9 @@ pub trait Fields {
     /// The `name` of each entry of a list-of-tables field, in order.
     fn names(&self, key: &str) -> Option<Vec<String>>;
 
+    /// A list-of-strings field, its strings in order.
+    fn strings(&self, key: &str) -> Option<Vec<String>>;
+
     /// Whether a field is there at all, whatever its value.
     fn has(&self, key: &str) -> bool;
 
@@ -165,14 +172,22 @@ fn source<F: Fields>(component_type: &str, fields: &F) -> Outputs {
             TRACES.to_owned(),
         ]),
         "datadog_agent" if fields.flag("multiple_outputs", false) => {
-            let mut named = Vec::with_capacity(4);
-            for (port, disabled) in [
-                (LOGS, "disable_logs"),
-                (METRICS, "disable_metrics"),
-                (TRACES, "disable_traces"),
-                (LLMOBS, "disable_llmobs"),
+            // `is_enabled`: listed in `enabled_data_types` (or on by default
+            // when it is absent, which `apm_stats` is not), and not turned off
+            // by the deprecated `disable_*` flag that has one.
+            let enabled = fields.strings("enabled_data_types");
+            let mut named = Vec::with_capacity(5);
+            for (port, disabled, by_default) in [
+                (LOGS, Some("disable_logs"), true),
+                (METRICS, Some("disable_metrics"), true),
+                (TRACES, Some("disable_traces"), true),
+                (LLMOBS, Some("disable_llmobs"), true),
+                (APM_STATS, None, false),
             ] {
-                if !fields.flag(disabled, false) {
+                let listed = enabled
+                    .as_ref()
+                    .map_or(by_default, |types| types.iter().any(|t| t == port));
+                if listed && !disabled.is_some_and(|flag| fields.flag(flag, false)) {
                     named.push(port.to_owned());
                 }
             }
@@ -249,6 +264,7 @@ mod tests {
         texts: BTreeMap<String, String>,
         keys: BTreeMap<String, Vec<String>>,
         names: BTreeMap<String, Vec<String>>,
+        strings: BTreeMap<String, Vec<String>>,
         children: BTreeMap<String, Stub>,
         present: Vec<String>,
     }
@@ -276,6 +292,12 @@ mod tests {
             self.present.push(key.to_owned());
             self
         }
+        fn strings(mut self, key: &str, values: &[&str]) -> Self {
+            let values = values.iter().map(|v| (*v).to_owned()).collect();
+            self.strings.insert(key.to_owned(), values);
+            self.present.push(key.to_owned());
+            self
+        }
         fn child(mut self, key: &str, value: Stub) -> Self {
             self.children.insert(key.to_owned(), value);
             self.present.push(key.to_owned());
@@ -300,6 +322,9 @@ mod tests {
         fn names(&self, key: &str) -> Option<Vec<String>> {
             self.names.get(key).cloned()
         }
+        fn strings(&self, key: &str) -> Option<Vec<String>> {
+            self.strings.get(key).cloned()
+        }
         fn has(&self, key: &str) -> bool {
             self.present.iter().any(|name| name == key)
         }
@@ -309,6 +334,7 @@ mod tests {
                 texts: child.texts.clone(),
                 keys: child.keys.clone(),
                 names: child.names.clone(),
+                strings: child.strings.clone(),
                 children: BTreeMap::new(),
                 present: child.present.clone(),
             })
@@ -371,6 +397,19 @@ mod tests {
             .flag("disable_llmobs", true);
         let (_, named) = outputs(Role::Source, "datadog_agent", &fields);
         assert_eq!(named, ["logs", "traces"]);
+    }
+
+    /// `enabled_data_types` (Vector 0.62) lists the ports outright, and is the
+    /// only way to get `apm_stats`; a deprecated `disable_*` still wins.
+    #[test]
+    fn enabled_data_types_lists_the_ports() {
+        let fields = Stub::default()
+            .flag("multiple_outputs", true)
+            .strings("enabled_data_types", &["traces", "apm_stats", "logs"])
+            .flag("disable_logs", true);
+        let (default, named) = outputs(Role::Source, "datadog_agent", &fields);
+        assert!(!default);
+        assert_eq!(named, ["traces", "apm_stats"]);
     }
 
     #[test]

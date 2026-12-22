@@ -796,6 +796,41 @@ sinks:
         assert_eq!(found.severity, Severity::Error);
     }
 
+    /// Since Vector 0.62 a string against a number is decided by the field's
+    /// schema, which converts the string: `"20"` merges with `10` when the
+    /// field takes an integer, `"many"` never does, and a variable cannot be
+    /// read here.
+    #[test]
+    fn a_string_against_a_number_is_decided_by_what_it_reads_as() {
+        let analyse = |value: &str| {
+            analyse_files(
+                &[
+                    file(
+                        "config/a.toml",
+                        "[sources.in]\ntype = \"stdin\"\nmax_length = 10\n[sinks.out]\ntype = \"console\"\ninputs = [\"in\"]\n",
+                    ),
+                    file("config/b.toml", &format!("[sources.in]\nmax_length = {value}\n")),
+                ],
+                "config",
+            )
+        };
+
+        let readable = analyse("\"20\"");
+        assert_eq!(readable.findings.len(), 1);
+        assert_eq!(readable.findings[0].severity, Severity::Warning);
+        assert!(readable.findings[0].message.contains("if `max_length` takes an integer"));
+
+        let unreadable = analyse("\"many\"");
+        assert_eq!(unreadable.findings[0].severity, Severity::Error);
+        assert!(unreadable.findings[0].message.contains("refuses to merge"));
+
+        let variable = analyse("\"${MAX}\"");
+        assert_eq!(variable.findings[0].severity, Severity::Warning);
+
+        let float = analyse("1.5");
+        assert_eq!(float.findings[0].severity, Severity::Error, "two non-strings of two kinds");
+    }
+
     /// Across two directories Vector does not merge: two `--config-dir`s are
     /// appended, and a name they share is "duplicate id". Given with
     /// `--config`, likewise.
