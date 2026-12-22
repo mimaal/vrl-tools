@@ -110,11 +110,13 @@ fn has(release: &str, function: &str) -> bool {
     added && !gone
 }
 
+/// One release's functions, leaked once per release a session targets.
+type Functions = &'static [Box<dyn Function>];
+
 /// The functions a `remap` can call in the targeted release.
 pub(crate) fn functions() -> &'static [Box<dyn Function>] {
     static ALL: OnceLock<Vec<Box<dyn Function>>> = OnceLock::new();
-    static BY_RELEASE: OnceLock<Mutex<HashMap<String, &'static [Box<dyn Function>]>>> =
-        OnceLock::new();
+    static BY_RELEASE: OnceLock<Mutex<HashMap<String, Functions>>> = OnceLock::new();
 
     let Some(release) = TARGET.with(|target| target.borrow().clone()) else {
         return ALL.get_or_init(vector_vrl_functions::all);

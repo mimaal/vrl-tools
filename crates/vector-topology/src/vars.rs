@@ -471,7 +471,8 @@ mod tests {
     #[test]
     fn a_bare_variable_is_found_on_the_line_a_parse_failed_at() {
         let source = "a = \"$X\"\nmax = ${BYTES} # $Y\n";
-        assert_eq!(super::bare_toml_variables(source), [source.find("${").unwrap()..source.find(" #").unwrap()]);
+        let bare = source.find("${").unwrap()..source.find(" #").unwrap();
+        assert_eq!(super::bare_toml_variables(source), vec![bare]);
         assert_eq!(super::variables_on_line("a: 1\nb: [${X}, $Y]\n", 1), [9..13, 15..17]);
         let at = source.find("max").unwrap();
         assert_eq!(super::bare_toml_variable(source, at).as_deref(), Some("${BYTES}"));
