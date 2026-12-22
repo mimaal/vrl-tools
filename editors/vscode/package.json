@@ -179,6 +179,35 @@
           "default": true,
           "markdownDescription": "Type each program against the sample event next to it (`program.vrl.sample.json`), when there is one. The compiler then knows the fields your events actually carry, which turns \"this might fail\" into \"this field does not exist\". Turn it off to always check against an event of unknown shape."
         },
+        "vrl-tools.targetVectorVersion": {
+          "type": "string",
+          "default": "",
+          "enum": [
+            "",
+            "0.52.0",
+            "0.53.0",
+            "0.54.0",
+            "0.55.0",
+            "0.56.0",
+            "0.57.0",
+            "0.58.0",
+            "0.59.0",
+            "0.60.0",
+            "0.61.0",
+            "0.62.0",
+            "0.63.0",
+            "0.64.0"
+          ],
+          "markdownEnumDescriptions": [
+            "The release the extension is pinned to (shown in the status bar)."
+          ],
+          "markdownDescription": "The Vector release your workspace runs, when it is older than the one the extension is pinned to. A program calling a function that release does not have is an error (\"call to undefined function\", with the release that added it), and completion stops offering those functions. Config files are read the way that release reads them: up to 0.56 environment variables are substituted in the text before parsing, from 0.62 only inside strings — see `#vrl-tools.allowEnvVarInterpolation#`. What this does not change: function signatures and type checks are always the pinned release's, and a few changed (`join` checks its elements since 0.59; `to_unix_timestamp` with nanoseconds is fallible since 0.61)."
+        },
+        "vrl-tools.allowEnvVarInterpolation": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Your Vector is started with `--dangerously-allow-env-var-interpolation` (or `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true`). From 0.57 Vector substitutes `${VAR}` in a config only then; without it, `${VAR}` is read as the text it is. Values are never looked up — they are on Vector's machine — but a default (`${VAR:-default}`) is used. No effect when `#vrl-tools.targetVectorVersion#` is 0.56 or older, which always substitute."
+        },
         "vrl-tools.vectorConfig": {
           "type": "array",
           "items": {

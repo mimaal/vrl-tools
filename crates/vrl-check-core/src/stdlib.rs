@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use vrl::compiler::function::closure::{self, VariableKind};
 use vrl::value::Kind;
 
-use crate::{functions, VRL_VERSION};
+use crate::VRL_VERSION;
 
 /// The whole standard library, as an editor wants it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -51,6 +51,9 @@ pub struct Function {
     /// did not compile.
     pub fallible: Option<bool>,
     pub examples: Vec<Example>,
+    /// The first Vector release that has it, from `introduced.json`. The
+    /// table starts at 0.52.0, so that one means "0.52.0 or earlier".
+    pub since: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -84,7 +87,7 @@ pub struct Example {
 /// Walks `vrl::stdlib::all()` and describes every function in it.
 #[must_use]
 pub fn stdlib() -> Stdlib {
-    let functions = functions()
+    let functions = crate::target::all_functions()
         .iter()
         .map(|function| {
             let closure = function.closure().as_ref().map(describe_closure);
@@ -107,6 +110,7 @@ pub fn stdlib() -> Stdlib {
                 returns: probe.as_ref().map(|p| p.returns.clone()),
                 fallible: probe.map(|p| p.fallible),
                 examples: examples(function.as_ref()),
+                since: crate::target::since(function.identifier()).map(str::to_owned),
             }
         })
         .collect();
@@ -226,7 +230,7 @@ fn probe(
         source.push_str(&format!(" -> |{}| {{ null }}", closure.variables.join(", ")));
     }
 
-    let result = vrl::compiler::compile(&source, functions()).ok()?;
+    let result = vrl::compiler::compile(&source, crate::target::all_functions()).ok()?;
     let infallible = result
         .warnings
         .iter()
@@ -356,7 +360,7 @@ mod tests {
         let dump = stdlib();
 
         assert_eq!(dump.vrl_version, VRL_VERSION);
-        assert_eq!(dump.functions.len(), functions().len());
+        assert_eq!(dump.functions.len(), crate::target::all_functions().len());
         assert!(
             dump.functions.len() > 150,
             "only {} functions; the dump broke rather than the stdlib shrinking",

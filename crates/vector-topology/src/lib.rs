@@ -22,6 +22,8 @@ pub mod tables;
 mod terminal;
 mod vars;
 
+pub use vars::Interpolation;
+
 pub use config::{
     read_toml, read_toml_enrichment_tables, read_yaml, read_yaml_enrichment_tables, Component,
     ConfigError, Document, Input, Role,
@@ -67,19 +69,27 @@ impl Format {
     /// # Errors
     /// When the document does not parse as this format at all.
     pub fn read(self, source: &str) -> Result<Document, ConfigError> {
+        self.read_with(source, Interpolation::default())
+    }
+
+    /// [`Self::read`], with the variables substituted as `mode` says.
+    ///
+    /// # Errors
+    /// When the document does not parse as this format at all.
+    pub fn read_with(self, source: &str, mode: Interpolation) -> Result<Document, ConfigError> {
         match self {
-            Self::Yaml | Self::Json => read_yaml(source),
-            Self::Toml => read_toml(source),
+            Self::Yaml | Self::Json => config::read_yaml_with(source, mode),
+            Self::Toml => config::read_toml_with(source, mode),
         }
     }
 
     /// [`Self::read`], stopping short of putting the components together, so
     /// the pieces of one component in several files can be. See
     /// [`config::assemble`].
-    fn entries(self, source: &str) -> Result<config::Entries, ConfigError> {
+    fn entries(self, source: &str, mode: Interpolation) -> Result<config::Entries, ConfigError> {
         match self {
-            Self::Yaml | Self::Json => config::yaml_entries(source),
-            Self::Toml => config::toml_entries(source),
+            Self::Yaml | Self::Json => config::yaml_entries(source, mode),
+            Self::Toml => config::toml_entries(source, mode),
         }
     }
 }
@@ -144,6 +154,9 @@ pub struct Options {
     /// match, by type: `{"remap": "-normalizer$"}`. A name that does not is
     /// an `info` finding. Empty, which is the default, checks nothing.
     pub component_name_pattern: std::collections::BTreeMap<String, String>,
+    /// How the Vector these files are for substitutes environment variables.
+    /// The default is the pinned release's: not at all.
+    pub interpolation: Interpolation,
 }
 
 /// A VRL program kept in a file of its own.
@@ -205,7 +218,20 @@ pub struct Unreadable {
 /// wrong most of the time, and refusing to draw it then would make this
 /// useless exactly when it is wanted.
 pub fn analyse(source: &str, format: Format, title: &str) -> Result<Analysis, ConfigError> {
-    let graph = build(format.read(source)?);
+    analyse_with(source, format, title, Interpolation::default())
+}
+
+/// [`analyse`], with the variables substituted as `mode` says.
+///
+/// # Errors
+/// When the document does not parse as `format`.
+pub fn analyse_with(
+    source: &str,
+    format: Format,
+    title: &str,
+    mode: Interpolation,
+) -> Result<Analysis, ConfigError> {
+    let graph = build(format.read_with(source, mode)?);
     let drawing = tables::drawing(&graph, false);
 
     Ok(Analysis {
@@ -289,10 +315,11 @@ pub fn analyse_pipeline(files: &[ConfigFile], title: &str, options: &Options) ->
     let mut markers = Vec::new();
     let mut relaxed_wildcards = false;
     let mut unreadable = Vec::new();
+    let mut read_findings = Vec::new();
 
     for (position, file) in files.iter().enumerate() {
         let read = match Format::of(&file.name) {
-            Some(format) => format.entries(&file.source),
+            Some(format) => format.entries(&file.source, options.interpolation),
             None => Err(ConfigError {
                 message: format!("{} is not a .yaml, .yml, .toml or .json file", file.name),
                 range: None,
@@ -315,6 +342,10 @@ pub fn analyse_pipeline(files: &[ConfigFile], title: &str, options: &Options) ->
                 // Erring towards relaxed keeps a setting this crate cannot see
                 // the whole of from inventing errors.
                 relaxed_wildcards |= read.relaxed_wildcards;
+                read_findings.extend(read.findings.into_iter().map(|mut finding| {
+                    finding.file = position;
+                    finding
+                }));
             }
             Err(error) => unreadable.push(Unreadable {
                 file: position,
@@ -325,7 +356,8 @@ pub fn analyse_pipeline(files: &[ConfigFile], title: &str, options: &Options) ->
     }
 
     let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
-    let (mut components, findings) = config::assemble(entries, &names, &markers);
+    let (mut components, mut findings) = config::assemble(entries, &names, &markers);
+    findings.extend(read_findings);
 
     // What a program kept in a file looks up belongs to the component that
     // runs it, exactly as if it were written inline.
@@ -411,11 +443,21 @@ fn directory(name: &str) -> &str {
 }
 
 /// [`analyse_files_focused`], taking and giving JSON: an array of
-/// `{name, source}`.
+/// `{name, source}`, its variables substituted as `mode` says.
 #[must_use]
-pub fn analyse_files_json(files_json: &str, title: &str, focus: Option<&str>) -> String {
+pub fn analyse_files_json(
+    files_json: &str,
+    title: &str,
+    focus: Option<&str>,
+    mode: Interpolation,
+) -> String {
+    let options = Options {
+        focus: focus.map(ToOwned::to_owned),
+        interpolation: mode,
+        ..Options::default()
+    };
     match serde_json::from_str::<Vec<ConfigFile>>(files_json) {
-        Ok(files) => serde_json::to_string(&analyse_files_focused(&files, title, focus))
+        Ok(files) => serde_json::to_string(&analyse_pipeline(&files, title, &options))
             .unwrap_or_else(|error| error_json(&error.to_string(), None)),
         Err(error) => error_json(&format!("not a list of config files: {error}"), None),
     }
@@ -423,9 +465,16 @@ pub fn analyse_files_json(files_json: &str, title: &str, focus: Option<&str>) ->
 
 /// [`analyse_pipeline`], taking and giving JSON: the files as an array of
 /// `{name, source, standalone}`, the options as [`Options`] in camelCase. An
-/// empty `options_json` is the defaults.
+/// empty `options_json` is the defaults. `mode` is how the variables are
+/// substituted, whatever `options_json` says: it is the caller's setting for
+/// every file it reads, not a property of one pipeline.
 #[must_use]
-pub fn analyse_pipeline_json(files_json: &str, title: &str, options_json: &str) -> String {
+pub fn analyse_pipeline_json(
+    files_json: &str,
+    title: &str,
+    options_json: &str,
+    mode: Interpolation,
+) -> String {
     let files = match serde_json::from_str::<Vec<ConfigFile>>(files_json) {
         Ok(files) => files,
         Err(error) => return error_json(&format!("not a list of config files: {error}"), None),
@@ -438,6 +487,10 @@ pub fn analyse_pipeline_json(files_json: &str, title: &str, options_json: &str) 
             Err(error) => return error_json(&format!("not the graph's options: {error}"), None),
         }
     };
+    let options = Options {
+        interpolation: mode,
+        ..options
+    };
     serde_json::to_string(&analyse_pipeline(&files, title, &options))
         .unwrap_or_else(|error| error_json(&error.to_string(), None))
 }
@@ -447,8 +500,8 @@ pub fn analyse_pipeline_json(files_json: &str, title: &str, options_json: &str) 
 /// A failure to parse comes back as `{"error": {…}}` rather than as a thrown
 /// exception, so the caller has one shape to handle instead of two.
 #[must_use]
-pub fn analyse_json(source: &str, format: Format, title: &str) -> String {
-    match analyse(source, format, title) {
+pub fn analyse_json(source: &str, format: Format, title: &str, mode: Interpolation) -> String {
+    match analyse_with(source, format, title, mode) {
         Ok(analysis) => serde_json::to_string(&analysis)
             .unwrap_or_else(|error| error_json(&error.to_string(), None)),
         Err(error) => error_json(&error.message, error.range),
@@ -460,9 +513,9 @@ pub fn analyse_json(source: &str, format: Format, title: &str) -> String {
 /// The name is also the document's title, since it is what the person is
 /// looking at.
 #[must_use]
-pub fn analyse_file_json(source: &str, file_name: &str) -> String {
+pub fn analyse_file_json(source: &str, file_name: &str, mode: Interpolation) -> String {
     match Format::of(file_name) {
-        Some(format) => analyse_json(source, format, file_name),
+        Some(format) => analyse_json(source, format, file_name, mode),
         None => error_json(
             &format!("{file_name} is not a .yaml, .yml, .toml or .json file"),
             None,
@@ -477,10 +530,14 @@ pub fn analyse_file_json(source: &str, file_name: &str) -> String {
 /// config being edited is broken most of the time, and the caller is better
 /// off keeping what it last read than concluding the tables are gone.
 #[must_use]
-pub fn enrichment_tables(source: &str, file_name: &str) -> Option<Vec<String>> {
+pub fn enrichment_tables(
+    source: &str,
+    file_name: &str,
+    mode: Interpolation,
+) -> Option<Vec<String>> {
     match Format::of(file_name)? {
-        Format::Yaml | Format::Json => read_yaml_enrichment_tables(source).ok(),
-        Format::Toml => read_toml_enrichment_tables(source).ok(),
+        Format::Yaml | Format::Json => read_yaml_enrichment_tables(source, mode).ok(),
+        Format::Toml => read_toml_enrichment_tables(source, mode).ok(),
     }
 }
 
@@ -496,7 +553,9 @@ fn error_json(message: &str, range: Option<editor_text::Range>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{analyse_files, analyse_json, enrichment_tables, ConfigFile, Format, Severity};
+    use super::{
+        analyse_files, analyse_json, enrichment_tables, ConfigFile, Format, Interpolation, Severity,
+    };
 
     fn file(name: &str, source: &str) -> ConfigFile {
         ConfigFile {
@@ -687,6 +746,19 @@ sinks:
 
     const ROUTE_TWO: &str = "[[transforms.r.routes]]\nname = \"two\"\ncondition = '.x == 2'\n";
 
+    /// Read as Vector 0.55 read them — the text interpolated before parsing
+    /// — which is what the configs with a bare `${N}` were measured against.
+    fn analyse_as_055(files: &[ConfigFile]) -> super::Analysis {
+        super::analyse_pipeline(
+            files,
+            "config",
+            &super::Options {
+                interpolation: Interpolation::Text,
+                ..super::Options::default()
+            },
+        )
+    }
+
     fn messages(analysis: &super::Analysis) -> Vec<&str> {
         analysis.findings.iter().map(|f| f.message.as_str()).collect()
     }
@@ -694,10 +766,8 @@ sinks:
     /// Row one: `b.toml` only adds a route. Vector validates it.
     #[test]
     fn a_file_adding_a_route_validates() {
-        let analysis = analyse_files(
-            &[file("config/a.toml", BASE), file("config/b.toml", ROUTE_TWO)],
-            "config",
-        );
+        let analysis = analyse_as_055(
+            &[file("config/a.toml", BASE), file("config/b.toml", ROUTE_TWO)]);
         assert!(analysis.findings.is_empty(), "{:#?}", analysis.findings);
     }
 
@@ -706,16 +776,14 @@ sinks:
     /// there is no second `r` to be a duplicate of.
     #[test]
     fn a_declaration_repeated_with_the_same_type_is_one_component() {
-        let analysis = analyse_files(
+        let analysis = analyse_as_055(
             &[
                 file("config/a.toml", BASE),
                 file(
                     "config/b.toml",
                     &format!("[transforms.r]\ntype = \"exclusive_route\"\n{ROUTE_TWO}"),
                 ),
-            ],
-            "config",
-        );
+            ]);
 
         assert!(analysis.findings.is_empty(), "{:#?}", analysis.findings);
         let r: Vec<_> = analysis.components.iter().filter(|c| c.id == "r").collect();
@@ -729,13 +797,11 @@ sinks:
     /// conflict, at the file that wins it.
     #[test]
     fn a_declaration_repeated_with_another_type_names_the_conflict() {
-        let analysis = analyse_files(
+        let analysis = analyse_as_055(
             &[
                 file("config/a.toml", BASE),
                 file("config/b.toml", &format!("[transforms.r]\ntype = \"route\"\n{ROUTE_TWO}")),
-            ],
-            "config",
-        );
+            ]);
 
         let conflicts: Vec<_> = analysis
             .findings
@@ -818,7 +884,7 @@ sinks:
         let readable = analyse("\"20\"");
         assert_eq!(readable.findings.len(), 1);
         assert_eq!(readable.findings[0].severity, Severity::Warning);
-        assert!(readable.findings[0].message.contains("if `max_length` takes an integer"));
+        assert!(readable.findings[0].message.contains("if `max_length` takes a number"));
 
         let unreadable = analyse("\"many\"");
         assert_eq!(unreadable.findings[0].severity, Severity::Error);
@@ -870,10 +936,8 @@ sinks:
     /// its `type` is.
     #[test]
     fn a_route_remembers_the_file_that_added_it() {
-        let analysis = analyse_files(
-            &[file("config/a.toml", BASE), file("config/b.toml", ROUTE_TWO)],
-            "config",
-        );
+        let analysis = analyse_as_055(
+            &[file("config/a.toml", BASE), file("config/b.toml", ROUTE_TWO)]);
 
         let r = analysis.components.iter().find(|c| c.id == "r").unwrap();
         let from: Vec<&str> = r
@@ -892,13 +956,11 @@ sinks:
     /// know, and is said so; `nope` is still an error.
     #[test]
     fn an_input_from_a_variable_is_information_not_an_error() {
-        let analysis = analyse_files(
+        let analysis = analyse_as_055(
             &[file(
                 "vector.toml",
                 "[sources.in]\ntype = \"stdin\"\n[sinks.out]\ntype = \"console\"\ninputs = [${X}, \"nope\"]\n",
-            )],
-            "config",
-        );
+            )]);
 
         let variable = analysis
             .findings
@@ -943,7 +1005,7 @@ sinks:
     fn an_unquoted_variable_does_not_make_a_file_unreadable() {
         let source = "[sinks.out]\ntype = \"http\"\ninputs = [\"in\"]\nbuffer.type = \"disk\"\nbuffer.max_size = ${BUFFER_SIZE_BYTES}\n\n\
                       [sources.in]\ntype = \"http_server\"\naddress = \"0.0.0.0:${PORT:-8080}\"\n";
-        let analysis = analyse_files(&[file("config/base.toml", source)], "config");
+        let analysis = analyse_as_055(&[file("config/base.toml", source)]);
 
         assert!(analysis.unreadable.is_empty(), "{:?}", analysis.unreadable);
         assert_eq!(analysis.components.len(), 2);
@@ -953,6 +1015,88 @@ sinks:
         let source_line = source.lines().position(|l| l == "[sources.in]").unwrap();
         let input = analysis.components.iter().find(|c| c.id == "in").unwrap();
         assert_eq!(input.range.start.line as usize, source_line);
+    }
+
+    /// Vector 0.62 and later parse first, so the same file is not TOML to
+    /// them: an error at the variable, saying what to write instead. The file
+    /// is still read the way an older Vector reads it, so a config written
+    /// for one keeps its graph while the setting is at its default.
+    #[test]
+    fn an_unquoted_variable_is_an_error_at_it_since_vector_0_62() {
+        let source = "[sources.in]\ntype = \"stdin\"\n[sinks.out]\ntype = \"http\"\ninputs = [\"in\"]\n\
+                      buffer.max_size = ${BUFFER_SIZE_BYTES}\n";
+        for interpolation in [Interpolation::Off, Interpolation::Strings] {
+            let analysis = super::analyse_pipeline(
+                &[file("config/base.toml", source)],
+                "config",
+                &super::Options {
+                    interpolation,
+                    ..super::Options::default()
+                },
+            );
+
+            assert!(analysis.unreadable.is_empty(), "{:?}", analysis.unreadable);
+            assert_eq!(analysis.components.len(), 2, "the graph is still there");
+            let errors: Vec<_> = analysis
+                .findings
+                .iter()
+                .filter(|f| f.severity == Severity::Error)
+                .collect();
+            assert_eq!(errors.len(), 1, "{errors:#?}");
+            assert!(errors[0].message.contains("Write \"${BUFFER_SIZE_BYTES}\""), "{}", errors[0].message);
+            assert!(errors[0].message.contains("vrl-tools.targetVectorVersion"));
+            assert_eq!(
+                (errors[0].range.start.line, errors[0].range.start.character, errors[0].range.end.character),
+                (5, 18, 38),
+            );
+        }
+    }
+
+    /// The same in YAML, where a placeholder breaks only a flow collection.
+    #[test]
+    fn an_unquoted_variable_in_a_yaml_flow_list_is_an_error_at_it() {
+        let source = "sources:\n  in:\n    type: stdin\nsinks:\n  out:\n    type: console\n    inputs: [in, ${X}]\n";
+        let analysis = analyse_files(&[file("vector.yaml", source)], "config");
+
+        assert!(analysis.unreadable.is_empty(), "{:?}", analysis.unreadable);
+        let error = analysis
+            .findings
+            .iter()
+            .find(|f| f.message.contains("flow collection"))
+            .expect("the placeholder is reported");
+        assert_eq!((error.range.start.line, error.range.start.character), (6, 17));
+    }
+
+    /// With `--dangerously-allow-env-var-interpolation`, 0.62 and later
+    /// substitute inside string values, after parsing: a default is used in an
+    /// input, and a component's name — a key — is left as written.
+    #[test]
+    fn since_vector_0_62_only_strings_are_substituted() {
+        let source = "[sources.\"${ENV:-app}\"]
+type = \"stdin\"
+                      [sources.app]
+type = \"stdin\"
+                      [sinks.out]
+type = \"console\"
+inputs = [\"${INPUT:-app}\"]
+";
+        let read = |interpolation| {
+            super::analyse_pipeline(
+                &[file("vector.toml", source)],
+                "config",
+                &super::Options {
+                    interpolation,
+                    ..super::Options::default()
+                },
+            )
+        };
+
+        let strings = read(Interpolation::Strings);
+        assert!(strings.components.iter().any(|c| c.id == "${ENV:-app}"), "keys stay");
+        assert!(strings.edges.iter().any(|e| e.from == "app" && e.to == "out"));
+
+        let off = read(Interpolation::Off);
+        assert!(off.edges.iter().all(|e| e.to != "out"), "nothing is substituted");
     }
 
     #[test]
@@ -1692,7 +1836,7 @@ type = \"geoip\"
 ";
 
         for (source, name) in [(yaml, "vector.yaml"), (toml, "vector.toml")] {
-            let mut tables = enrichment_tables(source, name).expect("parses");
+            let mut tables = enrichment_tables(source, name, Interpolation::Text).expect("parses");
             tables.sort();
             assert_eq!(tables, ["geo", "hosts"], "{name}");
         }
@@ -1702,10 +1846,10 @@ type = \"geoip\"
     fn a_config_without_enrichment_tables_declares_none() {
         assert_eq!(
             enrichment_tables("sources: {}
-", "vector.yaml"),
+", "vector.yaml", Interpolation::Text),
             Some(Vec::new())
         );
-        assert_eq!(enrichment_tables("", "vector.toml"), Some(Vec::new()));
+        assert_eq!(enrichment_tables("", "vector.toml", Interpolation::Text), Some(Vec::new()));
     }
 
     /// A broken file is "unknown", not "no tables": the caller keeps what it
@@ -1713,9 +1857,9 @@ type = \"geoip\"
     #[test]
     fn a_broken_config_says_nothing_about_its_tables() {
         assert_eq!(enrichment_tables("enrichment_tables: [oops
-", "vector.yaml"), None);
+", "vector.yaml", Interpolation::Text), None);
         assert_eq!(enrichment_tables("x = 1
-", "program.vrl"), None);
+", "program.vrl", Interpolation::Text), None);
     }
 
     #[test]
@@ -1733,6 +1877,7 @@ type = \"geoip\"
             "sinks:\n  out:\n    type: console\n    inputs: [nope]\n",
             Format::Yaml,
             "vector.yaml",
+            Interpolation::default(),
         );
 
         assert!(json.contains("\"document\""), "{json}");
@@ -1745,7 +1890,7 @@ type = \"geoip\"
     /// to handle rather than two.
     #[test]
     fn a_broken_document_answers_with_an_error() {
-        let json = analyse_json("sinks: [oops\n", Format::Yaml, "vector.yaml");
+        let json = analyse_json("sinks: [oops\n", Format::Yaml, "vector.yaml", Interpolation::default());
 
         assert!(json.starts_with("{\"error\""), "{json}");
     }

@@ -33,11 +33,13 @@ import * as path from 'node:path';
 
 import {
   coalescingRemoval,
+  fallibleAssignmentFixes,
   contextsOf,
   disagreement,
   inFile,
   ordered,
   safeEverywhere,
+  UNHANDLED_FALLIBLE_ASSIGNMENT,
   UNNECESSARY_COALESCING,
   verdict,
 } from '../editors/vscode/src/context.js';
@@ -300,10 +302,31 @@ if (fixed) {
 }
 
 function remove(text: string, range: VrlRange): string {
+  return replace(text, range, '');
+}
+
+function replace(text: string, range: VrlRange, newText: string): string {
   const lines = text.split('\n');
   const offset = (p: VrlRange['start']) =>
     lines.slice(0, p.line).reduce((sum, line) => sum + line.length + 1, 0) + p.character;
-  return text.slice(0, offset(range.start)) + text.slice(offset(range.end));
+  return text.slice(0, offset(range.start)) + newText + text.slice(offset(range.end));
+}
+
+// ------------------------------------------------- unhandled fallible (E103)
+
+// The two fixes are the compiler's own text, and each one, applied, makes the
+// program compile: that is the whole claim, so it is what is tested.
+for (const program of ['.parsed = parse_json(.message)\n', 'x = 1\n.ts = parse_timestamp(.when, "%s")\n']) {
+  const unhandled = check(program).diagnostics.find((d) => d.code === UNHANDLED_FALLIBLE_ASSIGNMENT);
+  const fixes = unhandled ? fallibleAssignmentFixes(unhandled) : [];
+  expect(`E103 in ${JSON.stringify(program.trim())} has two fixes`, fixes.map((f) => f.title.split(':')[0]), [
+    'Abort on error',
+    'Handle the error',
+  ]);
+  for (const fix of fixes) {
+    const fixed = fix.edits.reduce((text, edit) => replace(text, edit.range, edit.newText), program);
+    expect(`  "${fix.title}" compiles`, check(fixed).diagnostics.filter(isError), []);
+  }
 }
 
 // ------------------------------------------------------------- live Vector

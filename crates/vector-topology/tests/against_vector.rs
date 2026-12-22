@@ -398,3 +398,46 @@ fn the_lookups_are_still_how_a_table_is_read() {
         "a string condition is no longer VRL compiled against the tables",
     );
 }
+
+/// What `vars::Interpolation::of` says of the pinned release: variables are
+/// substituted only with `--dangerously-allow-env-var-interpolation`, off by
+/// default, and then after parsing, in string values only — keys never
+/// (`ConfigNode::interpolate` visits the values of an object, not its keys).
+#[test]
+fn interpolation_is_still_opt_in_and_after_parsing() {
+    let Some(root) = vector_source() else {
+        return;
+    };
+    let read = |file: &str| {
+        std::fs::read_to_string(root.join(file))
+            .unwrap_or_else(|error| panic!("{file}: {error}"))
+            .replace("\r\n", "\n")
+    };
+
+    let cli = read("src/cli.rs");
+    let flag = cli
+        .split("pub dangerously_allow_env_var_interpolation: bool")
+        .next()
+        .and_then(|before| before.rsplit("#[arg(").next())
+        .expect("the flag is still declared");
+    assert!(
+        flag.contains("default_value = \"false\""),
+        "--dangerously-allow-env-var-interpolation is no longer off by default; \
+         Interpolation::of in crates/vector-topology/src/vars.rs says it is",
+    );
+
+    let merge = read("src/config/loading/merge.rs");
+    let interpolate = merge
+        .split("pub(super) fn interpolate(")
+        .nth(1)
+        .expect("ConfigNode::interpolate is still there");
+    assert!(
+        interpolate.contains(".values_mut()") && interpolate.contains("if let Value::String(value) = value"),
+        "ConfigNode::interpolate no longer substitutes string values only; re-read it and \
+         update vars::Interpolation::Strings",
+    );
+    assert!(
+        read("src/config/loading/loader.rs").contains("if enabled {"),
+        "the environment is interpolated unconditionally again",
+    );
+}

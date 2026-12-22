@@ -29,7 +29,7 @@ use crate::lookups::{self, Found};
 use crate::outputs::{self, Fields};
 use crate::routes;
 use crate::terminal::{self, Marker};
-use crate::vars::{self, Interpolated, Syntax};
+use crate::vars::{self, Interpolated, Interpolation, Syntax};
 
 /// Which of the four maps a component came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
@@ -304,11 +304,16 @@ pub(crate) struct Entries {
     pub(crate) relaxed_wildcards: bool,
     /// The `# vrl-tools: terminal` comments of the file.
     pub(crate) markers: Vec<Marker>,
+    /// What reading the file found wrong without failing to read it: the
+    /// variables the targeted Vector cannot parse (see [`unparsed_variables`]).
+    /// In file 0; the caller places them.
+    pub(crate) findings: Vec<Finding>,
 }
 
 impl Entries {
     fn into_document(self) -> Document {
-        let (components, findings) = assemble(self.entries, &[], &self.markers);
+        let (components, mut findings) = assemble(self.entries, &[], &self.markers);
+        findings.extend(self.findings);
         Document {
             components,
             relaxed_wildcards: self.relaxed_wildcards,
@@ -464,7 +469,15 @@ fn separators_between_digits(text: &str, radix: u32) -> bool {
 /// # Errors
 /// When the document is not YAML.
 pub fn read_yaml(source: &str) -> Result<Document, ConfigError> {
-    yaml_entries(source).map(Entries::into_document)
+    read_yaml_with(source, Interpolation::default())
+}
+
+/// [`read_yaml`], with its variables substituted as `mode` says.
+///
+/// # Errors
+/// When the document is not YAML.
+pub fn read_yaml_with(source: &str, mode: Interpolation) -> Result<Document, ConfigError> {
+    yaml_entries(source, mode).map(Entries::into_document)
 }
 
 /// Reads a TOML Vector configuration.
@@ -472,7 +485,39 @@ pub fn read_yaml(source: &str) -> Result<Document, ConfigError> {
 /// # Errors
 /// When the document is not TOML.
 pub fn read_toml(source: &str) -> Result<Document, ConfigError> {
-    toml_entries(source).map(Entries::into_document)
+    read_toml_with(source, Interpolation::default())
+}
+
+/// [`read_toml`], with its variables substituted as `mode` says.
+///
+/// # Errors
+/// When the document is not TOML.
+pub fn read_toml_with(source: &str, mode: Interpolation) -> Result<Document, ConfigError> {
+    toml_entries(source, mode).map(Entries::into_document)
+}
+
+/// The entries as [`Interpolation::Strings`] leaves them: every string value
+/// of a body and every input with its defaults used, keys as written. Spans
+/// are untouched, since the file is not; a substituted input still points at
+/// the variable it was written as.
+fn substituted(mut entries: Vec<Entry>, mode: Interpolation) -> Vec<Entry> {
+    fn strings(value: &mut Value) {
+        match value {
+            Value::Text(text) => *text = vars::in_string(text),
+            Value::List(items) => items.iter_mut().for_each(strings),
+            Value::Map(entries) => entries.iter_mut().for_each(|(_, value)| strings(value)),
+            _ => {}
+        }
+    }
+    if mode == Interpolation::Strings {
+        for entry in &mut entries {
+            strings(&mut entry.body);
+            for input in &mut entry.inputs {
+                input.text = vars::in_string(&input.text);
+            }
+        }
+    }
+    entries
 }
 
 /// Offsets in the interpolated text, turned into positions in the file as
@@ -497,13 +542,79 @@ impl<'a> Positions<'a> {
 }
 
 /// [`read_yaml`], as far as the entries.
-pub(crate) fn yaml_entries(source: &str) -> Result<Entries, ConfigError> {
-    let text = vars::interpolate(source, Syntax::Yaml);
-    let positions = Positions::new(source, &text);
+///
+/// A file that only parses once its variables are substituted in the text —
+/// written for a Vector that did that — is read that way anyway, and each
+/// variable the targeted Vector cannot parse is an error at its place: the
+/// graph of a config for an older Vector does not vanish because the setting
+/// saying which Vector was left at its default. See [`unparsed_variables`].
+pub(crate) fn yaml_entries(source: &str, mode: Interpolation) -> Result<Entries, ConfigError> {
+    let error = match yaml_entries_in(source, vars::prepare(source, Syntax::Yaml, mode), mode) {
+        Err(error) if mode != Interpolation::Text && source.contains('$') => error,
+        read => return read,
+    };
 
-    let documents = MarkedYaml::load_from_str(&text.text).map_err(|error| ConfigError {
-        message: error.to_string(),
-        range: None,
+    // An unknown variable keeps its written form even when the text is
+    // substituted, and `[${X}]` is no more YAML then. So the placeholders on
+    // the line the parser stopped at are quoted, as the person would quote
+    // them, and the parse tried again — a few times, for a file with several.
+    let mut variables: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut last = error.range;
+    for _ in 0..32 {
+        let Some(line) = last.map(|range| range.start.line as usize) else {
+            break;
+        };
+        let unquoted: Vec<_> = vars::variables_on_line(source, line)
+            .into_iter()
+            .filter(|span| !variables.contains(span) && !inside_quotes(source, span.start))
+            .collect();
+        if unquoted.is_empty() {
+            break;
+        }
+        variables.extend(unquoted);
+        match yaml_entries_in(source, vars::quoted(source, &variables), mode) {
+            Ok(read) => return Ok(unparsed_variables(read, source, &variables, mode, Syntax::Yaml)),
+            Err(next) => last = next.range,
+        }
+    }
+    Err(error)
+}
+
+/// Whether `at` is inside a quoted scalar on its line, by counting quotes.
+/// Only used to choose what to quote when recovering, never for a finding of
+/// its own.
+fn inside_quotes(source: &str, at: usize) -> bool {
+    let line_start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+    let before = &source[line_start..at];
+    before.matches('"').count() % 2 == 1 || before.matches('\'').count() % 2 == 1
+}
+
+/// [`yaml_entries`], reading `text` — the file as `mode` prepared it.
+fn yaml_entries_in(
+    source: &str,
+    text: Interpolated,
+    mode: Interpolation,
+) -> Result<Entries, ConfigError> {
+    let text = &text;
+    let positions = Positions::new(source, text);
+
+    let documents = MarkedYaml::load_from_str(&text.text).map_err(|error| {
+        // `inputs: [${X}]` is not YAML: `{` is a flow indicator. Vector 0.64
+        // adds this sentence to a parse error for that reason (`vector
+        // validate` on such a file prints it), and so does this.
+        let unsubstituted = mode != Interpolation::Text && source.contains("${");
+        ConfigError {
+            message: if unsubstituted {
+                format!(
+                    "{error}\nVector 0.62 and later parse a config before substituting variables: \
+                     quote placeholders inside YAML flow collections ([...] and {{...}}). If this \
+                     config is for an older Vector, set vrl-tools.targetVectorVersion"
+                )
+            } else {
+                error.to_string()
+            },
+            range: Some(positions.range(error.marker().index()..error.marker().index())),
+        }
     })?;
 
     // An empty file is an empty config, not a failure. It is what every config
@@ -539,13 +650,14 @@ pub(crate) fn yaml_entries(source: &str) -> Result<Entries, ConfigError> {
     }
 
     Ok(Entries {
-        entries,
+        entries: substituted(entries, mode),
         relaxed_wildcards: root
             .data
             .as_mapping_get(WILDCARD_MATCHING)
             .and_then(|node| node.data.as_str())
             == Some(RELAXED),
         markers: terminal::markers(source),
+        findings: Vec::new(),
     })
 }
 
@@ -627,9 +739,74 @@ fn yaml_inputs(body: &MarkedYaml<'_>, positions: &Positions<'_>) -> Vec<Input> {
     })
 }
 
-/// [`read_toml`], as far as the entries.
-pub(crate) fn toml_entries(source: &str) -> Result<Entries, ConfigError> {
-    let text = vars::interpolate(source, Syntax::Toml);
+/// [`read_toml`], as far as the entries. A file written for a Vector that
+/// substituted variables in the text is read as [`yaml_entries`] reads one.
+pub(crate) fn toml_entries(source: &str, mode: Interpolation) -> Result<Entries, ConfigError> {
+    match toml_entries_as(source, mode) {
+        Err(error) if mode != Interpolation::Text && source.contains('$') => {
+            let variables = vars::bare_toml_variables(source);
+            match toml_entries_as(source, Interpolation::Text) {
+                Ok(read) if !variables.is_empty() => {
+                    Ok(unparsed_variables(read, source, &variables, mode, Syntax::Toml))
+                }
+                _ => Err(error),
+            }
+        }
+        read => read,
+    }
+}
+
+/// The entries of a file read with its variables substituted in the text,
+/// with an error at each of `variables` saying why the targeted Vector does
+/// not read it that way.
+///
+/// Vector 0.62 and later parse before substituting, and only inside strings;
+/// 0.57 and later substitute nothing without the flag. Either way the written
+/// `${X}` is what the parser sees, and in TOML outside a string, or in a YAML
+/// flow collection, it is not a value: `vector validate` 0.64 refuses the
+/// file with "Quote placeholders in TOML and JSON values and inside YAML flow
+/// collections".
+fn unparsed_variables(
+    mut read: Entries,
+    source: &str,
+    variables: &[std::ops::Range<usize>],
+    mode: Interpolation,
+    syntax: Syntax,
+) -> Entries {
+    let index = LineIndex::new(source);
+    let why = match mode {
+        Interpolation::Strings => {
+            "Vector 0.62 and later parse a config before substituting variables, and substitute \
+             only inside strings"
+        }
+        _ => {
+            "Vector 0.57 and later substitute no variables unless started with \
+             --dangerously-allow-env-var-interpolation (vrl-tools.allowEnvVarInterpolation), \
+             and from 0.62 only inside strings"
+        }
+    };
+    let what = match syntax {
+        Syntax::Toml => "a TOML value",
+        Syntax::Yaml => "YAML inside a flow collection ([...] or {...})",
+    };
+    read.findings.extend(variables.iter().map(|span| {
+        let variable = &source[span.clone()];
+        Finding {
+            severity: Severity::Error,
+            message: format!(
+                "`{variable}` is not {what}: {why}. Write \"{variable}\", or, if this config is \
+                 for an older Vector, set vrl-tools.targetVectorVersion"
+            ),
+            range: index.range(span.clone()),
+            file: 0,
+        }
+    }));
+    read
+}
+
+/// [`toml_entries`], reading the file only as `mode` reads it.
+fn toml_entries_as(source: &str, mode: Interpolation) -> Result<Entries, ConfigError> {
+    let text = vars::prepare(source, Syntax::Toml, mode);
     let positions = Positions::new(source, &text);
 
     // `Document`, not `DocumentMut`. The mutable document is the one built for
@@ -638,9 +815,25 @@ pub(crate) fn toml_entries(source: &str) -> Result<Entries, ConfigError> {
     // error. Nothing here edits anything, so the immutable parse is both the
     // honest choice and the only one that keeps the positions this crate
     // exists to carry.
-    let document = toml_edit::Document::parse(text.text.as_str()).map_err(|error| ConfigError {
-        message: error.message().to_owned(),
-        range: error.span().map(|span| positions.range(span)),
+    let document = toml_edit::Document::parse(text.text.as_str()).map_err(|error| {
+        let message = error.message().trim_end().to_owned();
+        let variable = (mode != Interpolation::Text)
+            .then(|| error.span().and_then(|span| vars::bare_toml_variable(source, span.start)))
+            .flatten();
+        ConfigError {
+            message: match variable {
+                // Vector refuses it for the same reason: it parses before it
+                // substitutes, so the variable has to be a string to be one.
+                Some(variable) => format!(
+                    "{message}\n`{variable}` is not a TOML value. Vector 0.62 and later parse a \
+                     config before substituting variables, and only inside strings: write \
+                     \"{variable}\". If this config is for an older Vector, set \
+                     vrl-tools.targetVectorVersion"
+                ),
+                None => message,
+            },
+            range: error.span().map(|span| positions.range(span)),
+        }
     })?;
 
     let mut entries = Vec::new();
@@ -676,12 +869,13 @@ pub(crate) fn toml_entries(source: &str) -> Result<Entries, ConfigError> {
     }
 
     Ok(Entries {
-        entries,
+        entries: substituted(entries, mode),
         relaxed_wildcards: document
             .get(WILDCARD_MATCHING)
             .and_then(toml_edit::Item::as_str)
             == Some(RELAXED),
         markers: terminal::markers(source),
+        findings: Vec::new(),
     })
 }
 
@@ -1078,12 +1272,17 @@ fn clash(id: &str, found: &Clash, winner: Origin, names: &[String]) -> Finding {
         ),
         Merge::IfTyped => {
             let scalar = if matches!(before, Value::Text(_)) { after } else { before };
+            // The schema says "number" for integers and floats alike, and
+            // converts the string to whichever it reads as.
+            let takes = match scalar {
+                Value::Integer(_) | Value::Float(_) => "a number",
+                other => other.kind(),
+            };
             (
                 Severity::Warning,
                 format!(
-                    "{sets}; Vector keeps {later}'s if `{key}` takes {}, and refuses to merge \
-                     them if it takes a string",
-                    scalar.kind(),
+                    "{sets}; Vector keeps {later}'s if `{key}` takes {takes}, and refuses to \
+                     merge them if it takes a string",
                 ),
             )
         }
@@ -1494,16 +1693,22 @@ impl Fields for Body<'_> {
 ///
 /// # Errors
 /// When the document is not YAML.
-pub fn read_yaml_enrichment_tables(source: &str) -> Result<Vec<String>, ConfigError> {
-    Ok(tables(yaml_entries(source)?))
+pub fn read_yaml_enrichment_tables(
+    source: &str,
+    mode: Interpolation,
+) -> Result<Vec<String>, ConfigError> {
+    Ok(tables(yaml_entries(source, mode)?))
 }
 
 /// [`read_yaml_enrichment_tables`], for a TOML config.
 ///
 /// # Errors
 /// When the document is not TOML.
-pub fn read_toml_enrichment_tables(source: &str) -> Result<Vec<String>, ConfigError> {
-    Ok(tables(toml_entries(source)?))
+pub fn read_toml_enrichment_tables(
+    source: &str,
+    mode: Interpolation,
+) -> Result<Vec<String>, ConfigError> {
+    Ok(tables(toml_entries(source, mode)?))
 }
 
 fn tables(read: Entries) -> Vec<String> {

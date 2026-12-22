@@ -233,6 +233,81 @@ export function coalescingRemoval(diagnostic: VrlDiagnostic): VrlRange | undefin
   return { start: primary.range.end, end: last.range.end };
 }
 
+/** `unhandled fallible assignment`. */
+export const UNHANDLED_FALLIBLE_ASSIGNMENT = 103;
+
+/** One change a quick fix makes. */
+export interface TextEdit {
+  readonly range: VrlRange;
+  readonly newText: string;
+}
+
+/** A quick fix, before anything decides whether it is safe to offer. */
+export interface ProposedFix {
+  readonly title: string;
+  readonly edits: readonly TextEdit[];
+  readonly preferred: boolean;
+}
+
+/**
+ * The fixes the compiler itself spells out for `unhandled fallible
+ * assignment`, and nothing it does not.
+ *
+ * Its labels carry the corrected text: "update the expression to be
+ * infallible by adding a `!`: `parse_json!(.message)`" on the expression, and
+ * `.x, err = parse_json(.message)` on the whole assignment (`labels` in
+ * `src/compiler/expression/assignment.rs`). Each fix replaces the label's
+ * range with that text. Neither is preferred: asserting turns a handled error
+ * into an aborted event, and which of the two is right is the author's call —
+ * the reason completion does not insert the `!` either. A default with `??`
+ * is not offered, because the compiler does not say what the default should
+ * be and nothing here can.
+ */
+export function fallibleAssignmentFixes(diagnostic: VrlDiagnostic): ProposedFix[] {
+  if (diagnostic.code !== UNHANDLED_FALLIBLE_ASSIGNMENT || !isError(diagnostic)) {
+    return [];
+  }
+  const part = diagnostic.part ?? null;
+  const here = diagnostic.labels.filter((label) => (label.part ?? null) === part);
+  const fixes: ProposedFix[] = [];
+
+  const ASSERT = 'update the expression to be infallible by adding a `!`: `';
+  const assert = here.find((label) => label.message.startsWith(ASSERT) && label.message.endsWith('`'));
+  if (assert) {
+    const fixed = assert.message.slice(ASSERT.length, -1);
+    fixes.push({
+      title: `Abort on error: \`${fixed}\``,
+      edits: [{ range: assert.range, newText: fixed }],
+      preferred: false,
+    });
+  }
+
+  const intro = here.findIndex((label) => label.message === 'or change this to an infallible assignment:');
+  const handled = intro >= 0 ? here[intro + 1] : undefined;
+  // The label sits on the assignment's `target =` alone; the text it offers
+  // is the whole statement, so it replaces through the end of the expression,
+  // which the primary label covers.
+  const expression = here.find((label) => label.primary);
+  if (handled && expression && sameRange(handled.range, here[intro].range) && handled.message.includes(', err = ')) {
+    const end = before(handled.range.end, expression.range.end) ? expression.range.end : handled.range.end;
+    fixes.push({
+      title: `Handle the error: \`${handled.message}\``,
+      edits: [{ range: { start: handled.range.start, end }, newText: handled.message }],
+      preferred: false,
+    });
+  }
+  return fixes;
+}
+
+function sameRange(a: VrlRange, b: VrlRange): boolean {
+  return (
+    a.start.line === b.start.line &&
+    a.start.character === b.start.character &&
+    a.end.line === b.end.line &&
+    a.end.character === b.end.character
+  );
+}
+
 function before(a: VrlRange['start'], b: VrlRange['start']): boolean {
   return a.line < b.line || (a.line === b.line && a.character < b.character);
 }

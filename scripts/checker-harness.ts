@@ -148,6 +148,7 @@ interface WasmModule {
   pipeline(filesJson: string, title: string, optionsJson: string): string;
   stdlib(): string;
   vrl_version(): string;
+  set_target(release: string | undefined, allowEnvVarInterpolation: boolean): string | undefined;
 }
 
 const ENTRY = path.join(ROOT, 'editors/vscode/wasm/vrl_check_wasm.js');
@@ -277,6 +278,16 @@ export function pipeline(
 /** Reads a Vector configuration and resolves its topology. */
 export function topology(source: string, fileName: string): TopologyResult {
   return JSON.parse(load().topology(source, fileName)) as TopologyResult;
+}
+
+/**
+ * Checks and reads as Vector `release` does (`undefined`: the pin), started
+ * with `--dangerously-allow-env-var-interpolation` or not. The state is the
+ * module's, so it holds for every call after this one. Returns why `release`
+ * was refused.
+ */
+export function setTarget(release: string | undefined, allowEnvVarInterpolation = false): string | undefined {
+  return load().set_target(release, allowEnvVarInterpolation);
 }
 
 /** The pinned `vrl` crate version the module was built against. */

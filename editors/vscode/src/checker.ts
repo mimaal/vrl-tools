@@ -98,6 +98,24 @@ export interface StdlibFunction {
   /** Whether a call can fail, or null when the probe did not compile. */
   readonly fallible: boolean | null;
   readonly examples: readonly StdlibExample[];
+  /**
+   * The first Vector release that has it. The table starts at 0.52.0, so
+   * that one means "0.52.0 or earlier".
+   */
+  readonly since: string | null;
+}
+
+/** The oldest release `StdlibFunction.since` can say. */
+export const EARLIEST_TRACKED_RELEASE = '0.52.0';
+
+/** Whether release `a` is `b` or later. Both are `major.minor.patch`. */
+export function releaseAtLeast(a: string, b: string): boolean {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
+  }
+  return true;
 }
 
 export interface StdlibParameter {
@@ -329,6 +347,14 @@ interface WasmModule {
   enrichment_tables(source: string, fileName: string): string[] | undefined;
   vrl_version(): string;
   vector_release(): string;
+  set_target(release: string | undefined, allowEnvVarInterpolation: boolean): string | undefined;
+  target_releases(): string[];
+}
+
+/** Which Vector the workspace runs, as `VrlChecker.setTarget` takes it. */
+interface Target {
+  readonly release?: string;
+  readonly allowEnvVarInterpolation: boolean;
 }
 
 /**
@@ -339,6 +365,7 @@ interface WasmModule {
  */
 export class VrlChecker {
   private cachedStdlib?: Stdlib;
+  private target: Target = { allowEnvVarInterpolation: false };
 
   private constructor(
     private wasm: WasmModule,
@@ -392,8 +419,39 @@ export class VrlChecker {
     } catch {
       this.wasm = instantiate(this.entry);
       this.cachedStdlib = undefined;
+      // The target lives in the instance, and the new one starts at the pin.
+      this.wasm.set_target(this.target.release, this.target.allowEnvVarInterpolation);
       return into(this.wasm);
     }
+  }
+
+  /**
+   * Checks programs and reads configs as Vector `release` does — `undefined`
+   * for the pinned release — started with
+   * `--dangerously-allow-env-var-interpolation` or not. Programs are compiled
+   * against only the functions that release has; configs have their
+   * variables substituted the way it substitutes them.
+   *
+   * Returns why `release` was refused, in which case the target is the pin.
+   */
+  setTarget(release: string | undefined, allowEnvVarInterpolation: boolean): string | undefined {
+    const wanted = release?.trim() || undefined;
+    const refused = this.call((wasm) => wasm.set_target(wanted, allowEnvVarInterpolation));
+    this.target = { release: refused ? undefined : wanted, allowEnvVarInterpolation };
+    if (refused) {
+      this.call((wasm) => wasm.set_target(undefined, allowEnvVarInterpolation));
+    }
+    return refused;
+  }
+
+  /** The targeted release, or the pinned one. */
+  get targetRelease(): string {
+    return this.target.release ?? this.vectorRelease;
+  }
+
+  /** The releases `setTarget` takes, oldest first, the pinned one last. */
+  targetReleases(): string[] {
+    return this.call((wasm) => wasm.target_releases());
   }
 
   /**

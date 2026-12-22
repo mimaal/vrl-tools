@@ -10,6 +10,7 @@ import {
   pathUnder,
 } from './analysis';
 import type { StdlibFunction, VrlChecker } from './checker';
+import { EARLIEST_TRACKED_RELEASE, releaseAtLeast } from './checker';
 import type { DiagnosticRunner, InContext } from './diagnostics';
 
 /**
@@ -125,16 +126,17 @@ class VrlCompletionProvider implements vscode.CompletionItemProvider {
   /**
    * The function list never changes — it is the standard library of a pinned
    * compiler — so the items are built once rather than on every keystroke.
-   * VS Code does the filtering.
+   * VS Code does the filtering. Which of them are offered depends on the
+   * targeted Vector: a function it does not have is an error once written.
    */
-  private readonly functionItems: vscode.CompletionItem[];
+  private readonly functionItems: readonly (readonly [StdlibFunction, vscode.CompletionItem])[];
 
   constructor(
     functions: readonly StdlibFunction[],
     private readonly checker: VrlChecker,
     private readonly runner: DiagnosticRunner,
   ) {
-    this.functionItems = functions.map(functionCompletion);
+    this.functionItems = functions.map((fn) => [fn, functionCompletion(fn)] as const);
   }
 
   async provideCompletionItems(
@@ -158,7 +160,11 @@ class VrlCompletionProvider implements vscode.CompletionItemProvider {
       return [...this.paths(document, context.path.text, range), ...(await this.contextPaths(document, context.path.text, range))];
     }
 
-    return [...this.functionItems, ...(await this.variables(document))];
+    const target = this.checker.targetRelease;
+    const offered = this.functionItems
+      .filter(([fn]) => !fn.since || releaseAtLeast(target, fn.since))
+      .map(([, item]) => item);
+    return [...offered, ...(await this.variables(document))];
   }
 
   /**
@@ -368,6 +374,9 @@ function describe(fn: StdlibFunction, { long }: { long: boolean }): vscode.Markd
   const facts: string[] = [];
   if (fn.returns) {
     facts.push(`**Returns** \`${fn.returns}\``);
+  }
+  if (fn.since && fn.since !== EARLIEST_TRACKED_RELEASE) {
+    facts.push(`**Since** Vector ${fn.since}`);
   }
   if (fn.fallible === true) {
     facts.push('**Fallible** — handle the error, coalesce it with `??`, or assert with `!`');

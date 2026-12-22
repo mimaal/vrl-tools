@@ -16,9 +16,9 @@ mod program;
 mod run;
 pub(crate) mod sample;
 mod stdlib;
+mod target;
 mod vector;
 
-use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use vrl::compiler::Function;
@@ -29,6 +29,7 @@ pub use program::{
     types_on_entry_json, EntryTypes, Join,
 };
 pub use run::{run, run_json, Run};
+pub use target::{releases as target_releases, set_target_vector, target_vector};
 pub use stdlib::{
     stdlib, stdlib_json, Closure, Example, Function as StdlibFunction, Parameter, Stdlib,
 };
@@ -168,9 +169,10 @@ impl From<VrlSeverity> for Severity {
 ///
 /// `vector_vrl_functions::all()` boxes two hundred function objects on every
 /// call, and this runs on every keystroke.
+///
+/// When an older Vector is targeted, only the functions it had: see `target`.
 pub(crate) fn functions() -> &'static [Box<dyn Function>] {
-    static FUNCTIONS: OnceLock<Vec<Box<dyn Function>>> = OnceLock::new();
-    FUNCTIONS.get_or_init(vector_vrl_functions::all)
+    target::functions()
 }
 
 /// Compiles `source` and reports the result.
@@ -221,7 +223,11 @@ pub(crate) fn check_spans(
         vector::compile_config(enrichment_tables),
     ) {
         Ok(result) => (true, convert(&result.warnings, spans)),
-        Err(diagnostics) => (false, convert(&diagnostics, spans)),
+        Err(raw) => {
+            let mut diagnostics = convert(&raw, spans);
+            target::explain(&raw, source, &mut diagnostics);
+            (false, diagnostics)
+        }
     };
 
     vector::explain_missing_tables(&mut diagnostics, enrichment_tables);

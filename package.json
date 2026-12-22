@@ -14,6 +14,7 @@
     "gen:grammar": "tsx scripts/gen-grammar.ts",
     "gen:icon": "python scripts/gen-icon.py",
     "gen:notices": "tsx scripts/gen-notices.ts",
+    "gen:introduced": "tsx scripts/gen-introduced.ts",
     "compile": "npm run compile --workspace editors/vscode",
     "build:wasm": "wasm-pack build crates/vrl-check-wasm --release --target nodejs --out-dir ../../editors/vscode/wasm --out-name vrl_check_wasm",
     "build": "npm run gen:grammar && npm run gen:notices && npm run build:wasm && npm run compile",

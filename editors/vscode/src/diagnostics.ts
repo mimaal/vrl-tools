@@ -6,6 +6,7 @@ import type { Check, VrlDiagnostic, VrlRange } from './checker';
 import { VrlChecker } from './checker';
 import {
   coalescingRemoval,
+  fallibleAssignmentFixes,
   complete,
   disagreement,
   inFile,
@@ -13,11 +14,12 @@ import {
   safeEverywhere,
   verdict,
 } from './context';
-import type { InFile, ProgramContext } from './context';
+import type { InFile, ProgramContext, ProposedFix } from './context';
 import { CHOOSE_TRANSFORM_COMMAND, fileKey } from './contexts';
 import type { ProgramContexts } from './contexts';
 import { isSample, programFor, SampleStore } from './sample';
 import type { StatusBar } from './status';
+import { affectsTarget } from './pipeline';
 import type { EnrichmentTables } from './tables';
 
 /** How long to wait after a keystroke before recompiling. */
@@ -41,8 +43,9 @@ const CACHE_LIMIT = 500;
 export interface Fix {
   /** Where the diagnostic is, to match it against the one VS Code hands back. */
   readonly range: vscode.Range;
-  /** What to delete. */
-  readonly removal: vscode.Range;
+  readonly title: string;
+  readonly edits: readonly { readonly range: vscode.Range; readonly newText: string }[];
+  readonly preferred: boolean;
   /** Why it is not offered, when it is not. */
   readonly withheld?: string;
 }
@@ -104,7 +107,7 @@ export class DiagnosticRunner implements vscode.Disposable {
       // Turning the setting on or off changes what every open file is checked
       // against, so every open file has to be checked again.
       vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration(`vrl-tools.${USE_SAMPLE}`)) {
+        if (event.affectsConfiguration(`vrl-tools.${USE_SAMPLE}`) || affectsTarget(event)) {
           this.recheckAll();
         }
       }),
@@ -462,20 +465,40 @@ function fixesOf(chosen: InFile, everywhere: readonly InFile[], contexts: readon
   const fixes: Fix[] = [];
   for (const { diagnostic } of chosen.here) {
     const removal = coalescingRemoval(diagnostic);
-    if (!removal) {
+    const proposed: ProposedFix[] = removal
+      ? [
+          {
+            title: 'Remove the unnecessary `??` and its default',
+            edits: [{ range: removal, newText: '' }],
+            preferred: true,
+          },
+        ]
+      : fallibleAssignmentFixes(diagnostic);
+    if (proposed.length === 0) {
       continue;
     }
+    // Both kinds are claims about types, and the file's types are whatever
+    // each transform loading it makes them: a `!` where another transform
+    // can prove the call infallible is an error there.
     const safe = safeEverywhere(diagnostic, everywhere);
     const breaks = contexts
       .filter((_, index) => !safeEverywhere(diagnostic, [everywhere[index]]))
       .map((context) => `\`${context.component}\``);
-    fixes.push({
-      range: toRange(diagnostic.range),
-      removal: toRange(removal),
-      withheld: safe
-        ? undefined
-        : `No quick fix: in ${breaks.join(', ')}, which also load${breaks.length === 1 ? 's' : ''} this file, the \`??\` is still needed.`,
-    });
+    const loads = `which also load${breaks.length === 1 ? 's' : ''} this file`;
+    const withheld = safe
+      ? undefined
+      : removal
+        ? `No quick fix: in ${breaks.join(', ')}, ${loads}, the \`??\` is still needed.`
+        : `No quick fix: in ${breaks.join(', ')}, ${loads}, this assignment cannot fail.`;
+    for (const fix of proposed) {
+      fixes.push({
+        range: toRange(diagnostic.range),
+        title: fix.title,
+        edits: fix.edits.map((edit) => ({ range: toRange(edit.range), newText: edit.newText })),
+        preferred: fix.preferred,
+        withheld,
+      });
+    }
   }
   return fixes;
 }
@@ -593,16 +616,16 @@ export class CoalescingFixes implements vscode.CodeActionProvider {
       if (diagnostic.source !== 'vrl') {
         continue;
       }
-      const fix = fixes.find((f) => f.range.isEqual(diagnostic.range) && !f.withheld);
-      if (!fix) {
-        continue;
+      for (const fix of fixes.filter((f) => f.range.isEqual(diagnostic.range) && !f.withheld)) {
+        const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
+        action.edit = new vscode.WorkspaceEdit();
+        for (const edit of fix.edits) {
+          action.edit.replace(document.uri, edit.range, edit.newText);
+        }
+        action.diagnostics = [diagnostic];
+        action.isPreferred = fix.preferred;
+        actions.push(action);
       }
-      const action = new vscode.CodeAction('Remove the unnecessary `??` and its default', vscode.CodeActionKind.QuickFix);
-      action.edit = new vscode.WorkspaceEdit();
-      action.edit.delete(document.uri, fix.removal);
-      action.diagnostics = [diagnostic];
-      action.isPreferred = true;
-      actions.push(action);
     }
     return actions;
   }

@@ -7,7 +7,7 @@ import { registerFindings } from './findings';
 import { registerLanguageFeatures } from './language';
 import { registerRun } from './run';
 import { SampleStore } from './sample';
-import { PipelineChoice } from './pipeline';
+import { affectsTarget, INTERPOLATION_SETTING, PipelineChoice, TARGET_SETTING } from './pipeline';
 import { registerSidebar } from './sidebar';
 import { StatusBar } from './status';
 import { EnrichmentTables } from './tables';
@@ -38,8 +38,32 @@ export function activate(context: vscode.ExtensionContext): void {
 
   output.appendLine(`VRL Tools activated, compiling against vrl ${checker.vrlVersion}.`);
 
-  const status = new StatusBar(checker.vrlVersion, checker.vectorRelease);
+  const status = new StatusBar(checker, checker.vrlVersion, checker.vectorRelease);
   context.subscriptions.push(status);
+
+  // Which Vector the workspace runs. Applied before anything else reads a
+  // program or a config, and registered first so that, when it changes, the
+  // module has the new target before the other listeners re-read.
+  const applyTarget = (): void => {
+    const settings = vscode.workspace.getConfiguration('vrl-tools');
+    const release = settings.get<string>(TARGET_SETTING, '');
+    const refused = checker.setTarget(release, settings.get<boolean>(INTERPOLATION_SETTING, false));
+    if (refused) {
+      output.appendLine(`vrl-tools.${TARGET_SETTING}: ${refused}`);
+      void vscode.window.showWarningMessage(
+        `vrl-tools.${TARGET_SETTING} is "${release}", which VRL Tools cannot check for: ${refused}. Checking for Vector ${checker.vectorRelease}.`,
+      );
+    } else {
+      output.appendLine(`Checking programs and configs for Vector ${checker.targetRelease}.`);
+    }
+    status.refreshTarget();
+  };
+  applyTarget();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (affectsTarget(event)) applyTarget();
+    }),
+  );
 
   // The store is created before the runner and told about it afterwards: a
   // sample changing has to re-check the program next to it, and the runner is

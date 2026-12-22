@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 
+import type { VrlChecker } from './checker';
 import { CHOOSE_TRANSFORM_COMMAND } from './contexts';
 import type { Checked } from './diagnostics';
 import { RUN_COMMAND } from './run';
@@ -38,6 +39,7 @@ export class StatusBar implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(
+    private readonly checker: VrlChecker,
     private readonly vrlVersion: string,
     private readonly vectorRelease: string,
   ) {
@@ -115,9 +117,14 @@ export class StatusBar implements vscode.Disposable {
     this.refreshContext(document.uri);
 
     const state = this.states.get(document.uri.toString());
+    const target = this.checker.targetRelease;
+    const older = target !== this.vectorRelease;
     const tooltip = [
       `Diagnostics come from the vrl crate ${this.vrlVersion}, the version Vector ${this.vectorRelease} ships.`,
-      'A different Vector in production may disagree.',
+      older
+        ? `vrl-tools.targetVectorVersion is ${target}: a function Vector ${target} does not have is an error. ` +
+          'Signatures and type checks are still those of the pinned release.'
+        : 'A different Vector in production may disagree: set vrl-tools.targetVectorVersion to yours.',
       '',
     ];
 
@@ -137,8 +144,16 @@ export class StatusBar implements vscode.Disposable {
       tooltip.push('Click to create one and run this program on it.');
     }
 
+    if (older) {
+      this.item.text += ` → Vector ${target}`;
+    }
     this.item.tooltip = tooltip.join('\n');
     this.item.show();
+  }
+
+  /** Shows a new `vrl-tools.targetVectorVersion`. */
+  refreshTarget(): void {
+    this.refresh();
   }
 
   dispose(): void {

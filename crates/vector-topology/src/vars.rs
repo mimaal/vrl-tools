@@ -1,25 +1,78 @@
-//! Environment variables in a config, interpolated the way Vector does before
-//! it parses anything.
+//! Environment variables in a config, substituted the way the Vector it
+//! runs on does — which depends on the release and on a flag.
 //!
-//! Vector reads a config file as text, replaces `$NAME`, `${NAME}` and their
-//! `${NAME:-default}` family, and only then hands the result to the TOML or
-//! YAML parser (`prepare_input` and `vars::interpolate`, in
-//! `src/config/loading/mod.rs` and `src/config/vars.rs`). A file written for
-//! that — `max_size = ${BUFFER_SIZE_BYTES}`, unquoted — is not TOML until the
-//! variable is replaced, and reading it without doing the same loses every
-//! component in it.
+//! Three readings, [`Interpolation`]:
+//!
+//! - **Before parsing, the text** ([`Interpolation::Text`]). Vector up to
+//!   0.56 always, and 0.57 to 0.61 when started with
+//!   `--dangerously-allow-env-var-interpolation`, reads a config file as
+//!   text, replaces `$NAME`, `${NAME}` and their `${NAME:-default}` family,
+//!   and only then parses the result (`prepare_input`,
+//!   `src/config/loading/mod.rs` in 0.58). A file written for that —
+//!   `max_size = ${BUFFER_SIZE_BYTES}`, unquoted — is not TOML until the
+//!   variable is replaced, and reading it without doing the same loses every
+//!   component in it.
+//! - **After parsing, in string values** ([`Interpolation::Strings`]). Since
+//!   0.62 Vector parses first and substitutes only inside strings, and only
+//!   with the flag (`ConfigNode::interpolate`, `src/config/loading/merge.rs`);
+//!   keys are never substituted, and a bare `${X}` in TOML is a syntax error.
+//! - **Not at all** ([`Interpolation::Off`]): 0.57 and later without the
+//!   flag, the default. `${X}` is the four characters it is written with.
 //!
 //! What the variables hold is on the machine Vector runs on, not the one the
 //! editor runs on, so their values are not looked up. A default is used, as
 //! Vector would when the variable is unset. Anything else keeps its written
 //! form — `${ENV}_logs` stays that, in the component that declares it and in
 //! the input that names it, so the two still meet — except where the written
-//! form would not parse: a bare TOML value, which is given quotes. `$$` is a
-//! literal `$`, as in Vector.
+//! form would not parse when reading the text: a bare TOML value, which is
+//! given quotes. `$$` is a literal `$`, as in Vector.
 //!
 //! Replacing text moves everything after it, and the spans the parsers report
 //! are in the replaced text. [`Interpolated::original`] takes an offset back
 //! to the file as written, which is where a finding has to point.
+
+/// How the Vector a config is written for substitutes its variables. See the
+/// module docs; the extension derives it from the targeted release and
+/// whether Vector is started with `--dangerously-allow-env-var-interpolation`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Interpolation {
+    /// Not at all: Vector 0.57 and later, without the flag. The default,
+    /// because it is the pinned release's.
+    #[default]
+    Off,
+    /// In string values, after parsing: 0.62 and later, with the flag.
+    Strings,
+    /// In the text, before parsing: up to 0.56, and 0.57–0.61 with the flag.
+    Text,
+}
+
+impl Interpolation {
+    /// How Vector `release` substitutes, started with
+    /// `--dangerously-allow-env-var-interpolation` or not.
+    ///
+    /// 0.57 introduced the flag, off by default (`src/cli.rs` has no such
+    /// flag at 0.56.0 and has it, `default_value = "false"`, at 0.57.0); 0.62
+    /// moved substitution after parsing (`ConfigNode::interpolate`). A release
+    /// that does not read as one is taken to be recent.
+    #[must_use]
+    pub fn of(release: &str, allowed: bool) -> Self {
+        let mut parts = release.trim().split('.').map(|part| part.parse::<u32>().ok());
+        let version = (parts.next().flatten(), parts.next().flatten());
+        match version {
+            (Some(0), Some(minor)) if minor <= 56 => Self::Text,
+            (Some(0), Some(minor)) if minor <= 61 => {
+                if allowed {
+                    Self::Text
+                } else {
+                    Self::Off
+                }
+            }
+            _ if allowed => Self::Strings,
+            _ => Self::Off,
+        }
+    }
+}
 
 /// Which grammar the text is in, for telling where a bare value can be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +157,113 @@ pub(crate) fn interpolate(source: &str, syntax: Syntax) -> Interpolated {
     text.push_str(&source[copied..]);
 
     Interpolated { text, edits }
+}
+
+/// The text the parser is given, under `mode`.
+pub(crate) fn prepare(source: &str, syntax: Syntax, mode: Interpolation) -> Interpolated {
+    match mode {
+        Interpolation::Text => interpolate(source, syntax),
+        Interpolation::Off | Interpolation::Strings => Interpolated {
+            text: source.to_owned(),
+            edits: Vec::new(),
+        },
+    }
+}
+
+/// One string value as [`Interpolation::Strings`] leaves it: defaults used,
+/// `$$` a `$`, every other reference as written.
+pub(crate) fn in_string(value: &str) -> String {
+    if value.contains('$') {
+        interpolate(value, Syntax::Yaml).text
+    } else {
+        value.to_owned()
+    }
+}
+
+/// The variable a TOML parse failed on, when it failed at one written as a
+/// bare value — the shape a config for an older Vector has, and the one a
+/// newer Vector refuses for the same reason this parser does.
+pub(crate) fn bare_toml_variable(source: &str, offset: usize) -> Option<String> {
+    let offset = offset.min(source.len());
+    let line_start = source[..offset].rfind('\n').map_or(0, |at| at + 1);
+    let line_end = source[offset..].find('\n').map_or(source.len(), |at| offset + at);
+    let bare = toml_bare(source);
+    (line_start..line_end)
+        .filter(|&at| source.as_bytes()[at] == b'$' && bare[at])
+        .find_map(|at| reference(source.as_bytes(), at, true).map(|(end, _)| &source[at..end]))
+        .map(str::to_owned)
+}
+
+/// `source` with each of `spans` wrapped in double quotes, and the way back
+/// to the file as written. For reading a YAML file whose placeholders sit
+/// unquoted in a flow collection, the way the person would fix it.
+pub(crate) fn quoted(source: &str, spans: &[std::ops::Range<usize>]) -> Interpolated {
+    let mut spans = spans.to_vec();
+    spans.sort_by_key(|span| span.start);
+    let mut text = String::with_capacity(source.len() + 2 * spans.len());
+    let mut edits = Vec::with_capacity(spans.len());
+    let mut copied = 0;
+    for span in spans {
+        text.push_str(&source[copied..span.start]);
+        edits.push(Edit {
+            at: text.len(),
+            new: span.len() + 2,
+            original: span.start,
+            old: span.len(),
+        });
+        text.push('"');
+        text.push_str(&source[span.clone()]);
+        text.push('"');
+        copied = span.end;
+    }
+    text.push_str(&source[copied..]);
+    Interpolated { text, edits }
+}
+
+/// Every variable written as a bare TOML value, outside strings and
+/// comments, as byte ranges of `source`.
+pub(crate) fn bare_toml_variables(source: &str) -> Vec<std::ops::Range<usize>> {
+    let bare = toml_bare(source);
+    let bytes = source.as_bytes();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(next) = source[at..].find('$') {
+        let start = at + next;
+        match reference(bytes, start, true).filter(|_| bare[start]) {
+            Some((end, _)) if bytes.get(start + 1) != Some(&b'$') => {
+                found.push(start..end);
+                at = end;
+            }
+            _ => at = start + 1,
+        }
+    }
+    found
+}
+
+/// The variables written on line `line` (zero-based), as byte ranges.
+pub(crate) fn variables_on_line(source: &str, line: usize) -> Vec<std::ops::Range<usize>> {
+    let Some(start) = (if line == 0 {
+        Some(0)
+    } else {
+        source.match_indices('\n').nth(line - 1).map(|(at, _)| at + 1)
+    }) else {
+        return Vec::new();
+    };
+    let end = source[start..].find('\n').map_or(source.len(), |at| start + at);
+    let bytes = source.as_bytes();
+    let mut found = Vec::new();
+    let mut at = start;
+    while let Some(next) = source[at..end].find('$') {
+        let from = at + next;
+        match reference(bytes, from, false) {
+            Some((to, _)) if bytes.get(from + 1) != Some(&b'$') && to <= end => {
+                found.push(from..to);
+                at = to;
+            }
+            _ => at = from + 1,
+        }
+    }
+    found
 }
 
 /// The variable reference starting at the `$` at `start`, if one does: where
@@ -293,6 +453,30 @@ mod tests {
         assert_eq!(toml("x = ${A:-1024}"), "x = 1024");
         assert_eq!(toml("s = '''\n${A}\n'''\nn = ${B}"), "s = '''\n${A}\n'''\nn = \"${B}\"");
         assert_eq!(toml("s = \"a\\\"${A}\""), "s = \"a\\\"${A}\"");
+    }
+
+    #[test]
+    fn each_release_substitutes_its_own_way() {
+        use super::Interpolation::{Off, Strings, Text};
+        use super::Interpolation;
+        assert_eq!(Interpolation::of("0.55.0", false), Text);
+        assert_eq!(Interpolation::of("0.56.0", false), Text);
+        assert_eq!(Interpolation::of("0.57.0", false), Off);
+        assert_eq!(Interpolation::of("0.58.0", true), Text);
+        assert_eq!(Interpolation::of("0.61.0", true), Text);
+        assert_eq!(Interpolation::of("0.62.0", true), Strings);
+        assert_eq!(Interpolation::of("0.64.0", false), Off);
+    }
+
+    #[test]
+    fn a_bare_variable_is_found_on_the_line_a_parse_failed_at() {
+        let source = "a = \"$X\"\nmax = ${BYTES} # $Y\n";
+        assert_eq!(super::bare_toml_variables(source), [source.find("${").unwrap()..source.find(" #").unwrap()]);
+        assert_eq!(super::variables_on_line("a: 1\nb: [${X}, $Y]\n", 1), [9..13, 15..17]);
+        let at = source.find("max").unwrap();
+        assert_eq!(super::bare_toml_variable(source, at).as_deref(), Some("${BYTES}"));
+        assert_eq!(super::bare_toml_variable(source, 0), None, "a string is not bare");
+        assert_eq!(super::in_string("${A:-x}/$$/${B}"), "x/$/${B}");
     }
 
     #[test]

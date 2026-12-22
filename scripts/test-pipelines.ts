@@ -37,11 +37,18 @@ import {
   written,
 } from '../editors/vscode/src/outputs.js';
 import { candidates, countRows } from '../editors/vscode/src/tablefiles.js';
-import { errorsIn, pipeline, topology, topologyFiles } from './checker-harness.js';
+import { errorsIn, pipeline, setTarget, topology, topologyFiles } from './checker-harness.js';
 import type { PipelineTopology } from './checker-harness.js';
 import { ROOT } from './grammar-harness.js';
 
 const CORPUS = path.join(ROOT, 'test-corpus', 'pipelines');
+
+// The corpus is read as the Vector it was validated with: 0.58.0, started
+// with `--dangerously-allow-env-var-interpolation` — `normalizer/config/base.toml`
+// has `buffer.max_size = ${BUFFER_SIZE_BYTES}` unquoted, which is TOML only
+// once the text is substituted. What the pinned release says of the same file
+// is checked at the end.
+setTarget('0.58.0', true);
 
 let failed = 0;
 
@@ -235,6 +242,30 @@ if (merged) {
     merged.components.map((c) => c.id).filter((id) => ['input-http', 'out'].includes(id)),
     ['input-http', 'out'],
   );
+
+  // Vector 0.62 and later parse before substituting, and only inside strings:
+  // to them the same line is a syntax error. The editor says so at the
+  // variable, and still reads the file the way 0.58 did, so the graph of a
+  // config for an older Vector survives the setting being left at its default.
+  setTarget(undefined, true);
+  const pinned = pipeline(
+    (groups.find((entry) => entry.title === 'normalizer/config')?.files ?? []).filter((file) =>
+      file.name.endsWith('base.toml'),
+    ),
+    'normalizer/config',
+  );
+  check(
+    'for Vector 0.64, base.toml is still read, with an error at the unquoted variable saying to quote it',
+    [
+      pinned.unreadable.length,
+      pinned.components.some((c) => c.id === 'input-http'),
+      pinned.findings
+        .filter((f) => f.severity === 'error' && f.message.includes('Write "${BUFFER_SIZE_BYTES}"'))
+        .map((f) => f.range.start.line),
+    ],
+    [0, true, [21]],
+  );
+  setTarget('0.58.0', true);
 
   // The same files, as Vector reads them when given with `--config`: each on
   // its own, so every file adding a route is a file of pieces with nowhere to go.

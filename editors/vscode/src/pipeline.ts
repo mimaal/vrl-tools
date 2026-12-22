@@ -40,12 +40,32 @@ export const TERMINAL_SETTING = 'terminalOutputs';
 export const NAME_PATTERN_SETTING = 'componentNamePattern';
 
 /**
+ * The Vector release the workspace runs, when older than the pin. Decides
+ * which functions a program may call and how a config's variables are
+ * substituted. See `VrlChecker.setTarget`.
+ */
+export const TARGET_SETTING = 'targetVectorVersion';
+
+/** Whether Vector is started with `--dangerously-allow-env-var-interpolation`. */
+export const INTERPOLATION_SETTING = 'allowEnvVarInterpolation';
+
+/** Whether a settings change changes which Vector the workspace is for. */
+export function affectsTarget(event: vscode.ConfigurationChangeEvent): boolean {
+  return [TARGET_SETTING, INTERPOLATION_SETTING].some((setting) =>
+    event.affectsConfiguration(`vrl-tools.${setting}`),
+  );
+}
+
+/**
  * Whether a settings change changes what is said about the pipeline: which
  * files it is, or how they are read.
  */
 export function affectsPipeline(event: vscode.ConfigurationChangeEvent): boolean {
-  return [PIPELINE_SETTING, PIPELINE_DIR_SETTING, TERMINAL_SETTING, NAME_PATTERN_SETTING].some((setting) =>
-    event.affectsConfiguration(`vrl-tools.${setting}`),
+  return (
+    affectsTarget(event) ||
+    [PIPELINE_SETTING, PIPELINE_DIR_SETTING, TERMINAL_SETTING, NAME_PATTERN_SETTING].some((setting) =>
+      event.affectsConfiguration(`vrl-tools.${setting}`),
+    )
   );
 }
 

@@ -56,11 +56,36 @@ Free and open source. Full phased plan lives in @docs/PLAN.md.
   pieces of one component in one directory, which are merged (below). The `--config-dir`
   subfolder layout (one component per file, named by the file) is not read yet.
 
-- Before parsing, a config's environment variables are interpolated with
-  Vector's syntax (`crates/vector-topology/src/vars.rs`, after
-  `src/config/vars.rs`). Values are never looked up — they live on Vector's
-  machine: a default is used, otherwise the written form is kept (quoted where
-  it is a bare TOML value). Spans map back to the file as written.
+- A config's environment variables are substituted the way the **targeted**
+  Vector does it (`vars::Interpolation::of`, from `vrl-tools.targetVectorVersion`
+  and `vrl-tools.allowEnvVarInterpolation`), and the three ways differ:
+  up to 0.56 always, in the text, before parsing; 0.57–0.61 the same but only
+  with `--dangerously-allow-env-var-interpolation`; from 0.62 only with the
+  flag, **after parsing, in string values only, never keys** — so a bare
+  `${X}` in TOML (or in a YAML flow collection) is a syntax error there, as
+  `vector validate` 0.64 says. That is an **error finding at the variable, not
+  an unreadable file**: the file is read again with the text substituted
+  (YAML: those placeholders quoted), so a config for an older Vector keeps
+  its graph while the setting is at its default (`config::unparsed_variables`).
+  The default is the pinned release's: off.
+  Values are never looked up — they live on Vector's machine: a default is
+  used, otherwise the written form is kept (quoted where it is a bare TOML
+  value, in the text mode). Spans map back to the file as written.
+  `against_vector.rs` (`interpolation_is_still_opt_in_and_after_parsing`)
+  re-reads the flag's default and `ConfigNode::interpolate`.
+
+- `vrl-tools.targetVectorVersion` is **one wasm plus a table**, not one wasm
+  per `vrl` version: the compiler is given only the functions the targeted
+  release has (`vrl-check-core/src/target.rs`), so a newer function is the
+  compiler's own E105, with a note naming the release that added it.
+  `introduced.json` says which release added each function and is generated
+  by `npm run gen:introduced`, which builds every pinnable release's own
+  function list (slow; committed). It covers which functions exist, **not**
+  signatures or inference, and between vrl 0.35 and 0.41 those did change
+  (0.36 element-kind checks on `join` & co., 0.38 `to_unix_timestamp`
+  nanoseconds fallible): that limit is stated in the setting's description.
+  The state lives in the wasm instance; `VrlChecker` re-applies it when a trap
+  replaces the instance.
 
 - A component can be written across the files of one directory, which
   `--config-dir` reads as **one value before any component is built**

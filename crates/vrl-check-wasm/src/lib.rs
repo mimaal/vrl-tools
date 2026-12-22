@@ -7,7 +7,20 @@
 //! There is deliberately no logic here. Everything this file does is cross the
 //! boundary; anything worth testing lives in the core crate.
 
+use std::cell::Cell;
+
+use vector_topology::Interpolation;
 use wasm_bindgen::prelude::wasm_bindgen;
+
+thread_local! {
+    /// How configs substitute their variables, which [`set_target`] decides.
+    /// The default is the pinned release's: not at all.
+    static INTERPOLATION: Cell<Interpolation> = Cell::new(Interpolation::default());
+}
+
+fn interpolation() -> Interpolation {
+    INTERPOLATION.with(Cell::get)
+}
 
 /// Makes a panic inside the module arrive in JavaScript with its message and
 /// backtrace instead of as a bare `unreachable` trap.
@@ -172,7 +185,7 @@ pub fn stdlib() -> String {
 #[wasm_bindgen]
 #[must_use]
 pub fn topology(source: &str, file_name: &str) -> String {
-    vector_topology::analyse_file_json(source, file_name)
+    vector_topology::analyse_file_json(source, file_name, interpolation())
 }
 
 /// The topology of a pipeline split across several files, as JSON.
@@ -186,7 +199,7 @@ pub fn topology(source: &str, file_name: &str) -> String {
 #[wasm_bindgen]
 #[must_use]
 pub fn topology_files(files_json: &str, title: &str, focus: Option<String>) -> String {
-    vector_topology::analyse_files_json(files_json, title, focus.as_deref())
+    vector_topology::analyse_files_json(files_json, title, focus.as_deref(), interpolation())
 }
 
 /// [`topology_files`], read the way `options_json` says: which component to
@@ -196,7 +209,7 @@ pub fn topology_files(files_json: &str, title: &str, focus: Option<String>) -> S
 #[wasm_bindgen]
 #[must_use]
 pub fn pipeline(files_json: &str, title: &str, options_json: &str) -> String {
-    vector_topology::analyse_pipeline_json(files_json, title, options_json)
+    vector_topology::analyse_pipeline_json(files_json, title, options_json, interpolation())
 }
 
 /// The enrichment table names a Vector config declares, which is what
@@ -207,7 +220,36 @@ pub fn pipeline(files_json: &str, title: &str, options_json: &str) -> String {
 #[wasm_bindgen]
 #[must_use]
 pub fn enrichment_tables(source: &str, file_name: &str) -> Option<Vec<String>> {
-    vector_topology::enrichment_tables(source, file_name)
+    vector_topology::enrichment_tables(source, file_name, interpolation())
+}
+
+/// Checks programs and reads configs as Vector `release` does — `None` for the
+/// pinned release — started with `--dangerously-allow-env-var-interpolation`
+/// or not.
+///
+/// Programs are compiled against the functions that release has
+/// (`vrl_check_core::set_target_vector`); configs have their variables
+/// substituted the way it substitutes them
+/// (`vector_topology::Interpolation::of`). Returns why `release` was refused,
+/// in which case nothing changes; `undefined` when it was taken.
+#[wasm_bindgen]
+#[must_use]
+pub fn set_target(release: Option<String>, allow_env_var_interpolation: bool) -> Option<String> {
+    if let Err(error) = vrl_check_core::set_target_vector(release.as_deref()) {
+        return Some(error);
+    }
+    let release = vrl_check_core::target_vector();
+    INTERPOLATION.with(|mode| {
+        mode.set(Interpolation::of(&release, allow_env_var_interpolation));
+    });
+    None
+}
+
+/// The releases [`set_target`] takes, oldest first, the pinned one last.
+#[wasm_bindgen]
+#[must_use]
+pub fn target_releases() -> Vec<String> {
+    vrl_check_core::target_releases()
 }
 
 /// The pinned `vrl` crate version this module was built against.
@@ -305,6 +347,15 @@ mod tests {
 
         let json = types_on_entry(parts[..1].to_vec(), None, None, vec!["x".to_owned()]);
         assert_eq!(json, "{\"known\":true,\"types\":[\"integer\"]}");
+    }
+
+    #[test]
+    fn a_target_crosses_the_boundary() {
+        assert_eq!(set_target(Some("0.55.0".to_owned()), false), None);
+        assert_eq!(interpolation(), Interpolation::Text);
+        assert!(set_target(Some("9.0.0".to_owned()), false).is_some());
+        assert_eq!(set_target(None, true), None);
+        assert_eq!(interpolation(), Interpolation::Strings);
     }
 
     #[test]
